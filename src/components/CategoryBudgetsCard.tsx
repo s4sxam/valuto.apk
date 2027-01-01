@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { AlertTriangle, Plus, Trash2 } from 'lucide-react';
 import { useVaulto } from '../context/VaultoContext';
-import { formatFirestoreActionError } from '../utils/firestoreSanitizers';
+import { formatDatabaseActionError } from '../utils/dataSanitizers';
 import { formatRupees, sanitizeNumericInput } from '../utils/formatters';
 import { CategoryIconBox } from './CategoryIcon';
 
@@ -63,7 +63,7 @@ export const CategoryBudgetsCard: React.FC<CategoryBudgetsCardProps> = ({
       await setCategoryBudget(selectedCat, n);
       setLimitInput('');
     } catch (err) {
-      showToast(formatFirestoreActionError(err, 'Could not save category cap.'), 'warning');
+      showToast(formatDatabaseActionError(err, 'Could not save category cap.'), 'warning');
     } finally {
       setSaving(false);
     }
@@ -184,7 +184,7 @@ export const CategoryBudgetsCard: React.FC<CategoryBudgetsCardProps> = ({
                         onClick={() =>
                           void deleteCategoryBudget(r.id).catch((err) =>
                             showToast(
-                              formatFirestoreActionError(err, 'Could not remove category cap.'),
+                              formatDatabaseActionError(err, 'Could not remove category cap.'),
                               'warning'
                             )
                           )

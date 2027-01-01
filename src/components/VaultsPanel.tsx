@@ -18,7 +18,7 @@ import {
 import { useVaulto } from '../context/VaultoContext';
 import { computeVaultSummary, getVaultEtaText } from '../domain/vaults';
 import { SavingsVault, SpaceType, VaultActivityType } from '../types/models';
-import { formatFirestoreActionError } from '../utils/firestoreSanitizers';
+import { formatDatabaseActionError } from '../utils/dataSanitizers';
 import { formatDate, formatRupees, sanitizeNumericInput } from '../utils/formatters';
 import { AnimatedNumber } from './AnimatedNumber';
 import { CategoryIconBox, CUSTOM_CATEGORY_ICONS } from './CategoryIcon';
@@ -254,7 +254,7 @@ export const VaultsPanel: React.FC<VaultsPanelProps> = ({
       }
       resetForm();
     } catch (err) {
-      showToast(formatFirestoreActionError(err, 'Could not save vault.'), 'warning');
+      showToast(formatDatabaseActionError(err, 'Could not save vault.'), 'warning');
     } finally {
       setSaving(false);
     }
@@ -266,7 +266,7 @@ export const VaultsPanel: React.FC<VaultsPanelProps> = ({
       await fn();
     } catch (err) {
       showToast(
-        err instanceof Error ? formatFirestoreActionError(err, err.message) : 'Action failed.',
+        err instanceof Error ? formatDatabaseActionError(err, err.message) : 'Action failed.',
         'warning'
       );
     } finally {

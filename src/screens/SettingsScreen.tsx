@@ -43,11 +43,11 @@ import { learnMerchantRule } from '../domain/merchantRules';
 import { SpaceType } from '../types/models';
 import { downloadJsonBackup } from '../utils/export';
 import {
-  formatFirestoreActionError,
+  formatDatabaseActionError,
   isValidUsername,
   normalizeUsernameInput,
   sanitizePhotoUrl,
-} from '../utils/firestoreSanitizers';
+} from '../utils/dataSanitizers';
 import { formatRupees } from '../utils/formatters';
 import { compressProfilePhoto } from '../utils/imageUpload';
 import { countActionableReminders } from '../utils/reminderStatus';
@@ -64,7 +64,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   onLockNow,
 }) => {
   const {
-    firebaseUser,
+    authUser,
     profile,
     family,
     isFamilyAdmin,
@@ -136,7 +136,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       : 'unsupported'
   );
 
-  const googlePhoto = sanitizePhotoUrl(firebaseUser?.photoURL || '');
+  const googlePhoto = sanitizePhotoUrl(authUser?.photoURL || '');
 
   const adminSet = useMemo(() => {
     if (!family) return new Set<string>();
@@ -145,7 +145,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
   const isSoleAdminWithOthers = Boolean(
     family &&
-      firebaseUser?.uid &&
+      authUser?.uid &&
       isFamilyAdmin &&
       adminSet.size <= 1 &&
       family.members.length > 1
@@ -315,7 +315,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       setProfileError(
         err instanceof Error
           ? err.message
-          : formatFirestoreActionError(err, 'Could not update profile.')
+          : formatDatabaseActionError(err, 'Could not update profile.')
       );
     } finally {
       setSavingProfile(false);
@@ -334,7 +334,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
     }
     if (perm === 'granted') {
       const due = countActionableReminders(reminders);
-      new Notification('Vaulto Bill Alerts Active', {
+      new Notification('Valuto Bill Alerts Active', {
         body:
           due > 0
             ? `You have ${due} ${due === 1 ? 'bill' : 'bills'} due or overdue.`
@@ -721,7 +721,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                     onClick={() =>
                       void updateEmoji(key).catch((err) =>
                         showToast(
-                          formatFirestoreActionError(err, 'Could not update profile emblem.'),
+                          formatDatabaseActionError(err, 'Could not update profile emblem.'),
                           'warning'
                         )
                       )
@@ -791,7 +791,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                   showToast('Personal budget updated');
                 } catch (err) {
                   showToast(
-                    formatFirestoreActionError(err, 'Could not update personal budget.'),
+                    formatDatabaseActionError(err, 'Could not update personal budget.'),
                     'warning'
                   );
                 }
@@ -874,7 +874,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                               setConfirmDeleteCatId(null);
                             } catch (err) {
                               showToast(
-                                formatFirestoreActionError(err, 'Could not delete category.'),
+                                formatDatabaseActionError(err, 'Could not delete category.'),
                                 'warning'
                               );
                             }
@@ -928,7 +928,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                       setEditingFamilyName(false);
                     } catch (err) {
                       showToast(
-                        formatFirestoreActionError(err, 'Could not rename family.'),
+                        formatDatabaseActionError(err, 'Could not rename family.'),
                         'warning'
                       );
                     }
@@ -1018,7 +1018,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 {family.members.map((memberUid, idx) => {
                   const pub = memberPublicProfiles[memberUid];
                   const mp = family.memberProfiles?.[memberUid];
-                  const isYou = memberUid === firebaseUser?.uid;
+                  const isYou = memberUid === authUser?.uid;
                   const label =
                     pub?.name ||
                     mp?.name ||
@@ -1096,7 +1096,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                       showToast('Family budget updated');
                     } catch (err) {
                       showToast(
-                        formatFirestoreActionError(err, 'Could not update family budget.'),
+                        formatDatabaseActionError(err, 'Could not update family budget.'),
                         'warning'
                       );
                     }
@@ -1151,7 +1151,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                             setConfirmLeave(false);
                           } catch (err) {
                             showToast(
-                              formatFirestoreActionError(err, 'Could not leave family group.'),
+                              formatDatabaseActionError(err, 'Could not leave family group.'),
                               'warning'
                             );
                           }
@@ -1198,7 +1198,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             type="button"
             disabled={backingUp}
             onClick={async () => {
-              const uid = firebaseUser?.uid;
+              const uid = authUser?.uid;
               if (!uid) return;
               setBackingUp(true);
               try {
@@ -1243,7 +1243,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 );
               } catch (err) {
                 showToast(
-                  formatFirestoreActionError(err, 'Could not export backup.'),
+                  formatDatabaseActionError(err, 'Could not export backup.'),
                   'warning'
                 );
               } finally {
@@ -1337,7 +1337,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                     setImportRows(null);
                   } catch (err) {
                     showToast(
-                      formatFirestoreActionError(err, 'Could not import expenses.'),
+                      formatDatabaseActionError(err, 'Could not import expenses.'),
                       'warning'
                     );
                   } finally {
@@ -1354,7 +1354,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           type="button"
           onClick={() =>
             void signOut().catch((err) =>
-              showToast(formatFirestoreActionError(err, 'Could not sign out.'), 'warning')
+              showToast(formatDatabaseActionError(err, 'Could not sign out.'), 'warning')
             )
           }
           className="mt-2 flex h-12 w-full items-center justify-center gap-2 rounded-xl border border-danger/30 bg-card-bg text-sm font-bold text-danger transition-colors hover:bg-danger-bg focus-visible:outline-2 focus-visible:outline-danger"

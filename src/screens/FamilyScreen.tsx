@@ -26,7 +26,7 @@ import { FamilySettleUpCard } from '../components/FamilySettleUpCard';
 import { VaultoLogo } from '../components/VaultoLogo';
 import { useVaulto } from '../context/VaultoContext';
 import { Expense, SpaceType } from '../types/models';
-import { formatFirestoreActionError } from '../utils/firestoreSanitizers';
+import { formatDatabaseActionError } from '../utils/dataSanitizers';
 import {
   formatMonthYear,
   formatRupees,
@@ -172,7 +172,7 @@ export const FamilyScreen: React.FC<FamilyScreenProps> = ({
       showToast(`Family budget updated to ${formatRupees(amount)}`);
     } catch (err) {
       showToast(
-        formatFirestoreActionError(err, 'Could not update family budget.'),
+        formatDatabaseActionError(err, 'Could not update family budget.'),
         'warning'
       );
       throw err;
@@ -184,7 +184,7 @@ export const FamilyScreen: React.FC<FamilyScreenProps> = ({
       await deleteExpense(id);
     } catch (err) {
       showToast(
-        formatFirestoreActionError(err, 'Could not delete expense.'),
+        formatDatabaseActionError(err, 'Could not delete expense.'),
         'warning'
       );
     }
@@ -205,7 +205,7 @@ export const FamilyScreen: React.FC<FamilyScreenProps> = ({
     } catch (err) {
       setAddFeedback({
         ok: false,
-        message: formatFirestoreActionError(err, 'Could not add member.'),
+        message: formatDatabaseActionError(err, 'Could not add member.'),
       });
     } finally {
       setAddingMember(false);
@@ -413,7 +413,7 @@ export const FamilyScreen: React.FC<FamilyScreenProps> = ({
                               await approveJoinRequest(req);
                             } catch (err) {
                               showToast(
-                                formatFirestoreActionError(err, 'Could not approve request.'),
+                                formatDatabaseActionError(err, 'Could not approve request.'),
                                 'warning'
                               );
                             } finally {
@@ -434,7 +434,7 @@ export const FamilyScreen: React.FC<FamilyScreenProps> = ({
                               await rejectJoinRequest(req.uid);
                             } catch (err) {
                               showToast(
-                                formatFirestoreActionError(err, 'Could not decline request.'),
+                                formatDatabaseActionError(err, 'Could not decline request.'),
                                 'warning'
                               );
                             } finally {
@@ -616,7 +616,7 @@ export const FamilyScreen: React.FC<FamilyScreenProps> = ({
                                       void removeAdminRole(memberUid)
                                         .catch((err) =>
                                           showToast(
-                                            formatFirestoreActionError(
+                                            formatDatabaseActionError(
                                               err,
                                               'Could not update admin.'
                                             ),
@@ -642,7 +642,7 @@ export const FamilyScreen: React.FC<FamilyScreenProps> = ({
                                     void promoteToAdmin(memberUid)
                                       .catch((err) =>
                                         showToast(
-                                          formatFirestoreActionError(
+                                          formatDatabaseActionError(
                                             err,
                                             'Could not make admin.'
                                           ),
@@ -722,7 +722,7 @@ export const FamilyScreen: React.FC<FamilyScreenProps> = ({
                                   .then(() => setConfirmAction(null))
                                   .catch((err) =>
                                     showToast(
-                                      formatFirestoreActionError(
+                                      formatDatabaseActionError(
                                         err,
                                         'Action failed.'
                                       ),

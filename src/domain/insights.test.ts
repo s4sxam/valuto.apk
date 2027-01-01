@@ -86,7 +86,7 @@ describe('insights domain', () => {
     expect(wrapped.noSpendDays).toBe(28);
 
     const text = buildWrappedShareText(wrapped, 'April 2026', (n) => `₹${n}`);
-    expect(text).toContain('Vaulto Monthly Wrapped — April 2026');
+    expect(text).toContain('Valuto Monthly Wrapped — April 2026');
     expect(text).toContain('Savings rate: 89%');
   });
 
@@ -147,7 +147,7 @@ describe('insights domain', () => {
     expect(wrapped.topPaymentMethod?.method).toBe('CARD');
 
     const text = buildYearlyWrappedShareText(wrapped, 'Personal', (n) => `₹${n}`);
-    expect(text).toContain('Vaulto 2026 Yearly Wrapped — Personal');
+    expect(text).toContain('Valuto 2026 Yearly Wrapped — Personal');
     expect(text).toContain('Peak month: Mar');
     expect(text).toContain('Savings rate: 50%');
   });

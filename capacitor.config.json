@@ -1,6 +1,6 @@
 {
   "appId": "com.vaulto.budget",
-  "appName": "Vaulto",
+  "appName": "Valuto",
   "webDir": "dist",
   "server": {
     "androidScheme": "https"
@@ -23,10 +23,6 @@
       "style": "LIGHT",
       "backgroundColor": "#FBF7F2",
       "overlaysWebView": false
-    },
-    "FirebaseAuthentication": {
-      "skipNativeAuth": true,
-      "providers": ["google.com"]
     }
   }
 }

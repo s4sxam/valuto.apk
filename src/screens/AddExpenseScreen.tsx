@@ -33,7 +33,7 @@ import { formatMoneyExact, sumAmounts, toMinorUnits } from '../domain/money';
 import { parseQuickEntry } from '../domain/quickEntry';
 import { Category, Expense, ExpenseTemplate, PaymentMethod, SpaceType } from '../types/models';
 import { MAX_EXPENSE_AMOUNT, PAYMENT_METHODS } from '../utils/constants';
-import { formatFirestoreActionError, parseDateInputMs } from '../utils/firestoreSanitizers';
+import { formatDatabaseActionError, parseDateInputMs } from '../utils/dataSanitizers';
 import { formatRupees } from '../utils/formatters';
 
 interface AddExpenseScreenProps {
@@ -234,7 +234,7 @@ export const AddExpenseScreen: React.FC<AddExpenseScreenProps> = ({
       setTemplateLabel('');
       setShowSaveTemplate(false);
     } catch (err) {
-      showToast(formatFirestoreActionError(err, 'Could not save template.'), 'warning');
+      showToast(formatDatabaseActionError(err, 'Could not save template.'), 'warning');
     } finally {
       setSaving(false);
     }
@@ -252,7 +252,7 @@ export const AddExpenseScreen: React.FC<AddExpenseScreenProps> = ({
       setNewIconKey('icon:tag');
       setShowNew(false);
     } catch (err) {
-      setError(formatFirestoreActionError(err, 'Could not save category. Please try again.'));
+      setError(formatDatabaseActionError(err, 'Could not save category. Please try again.'));
     } finally {
       setSaving(false);
     }
@@ -308,7 +308,7 @@ export const AddExpenseScreen: React.FC<AddExpenseScreenProps> = ({
         );
         onBack();
       } catch (err) {
-        setError(formatFirestoreActionError(err, 'Could not save split expenses. Please try again.'));
+        setError(formatDatabaseActionError(err, 'Could not save split expenses. Please try again.'));
         setSaving(false);
       }
       return;
@@ -359,7 +359,7 @@ export const AddExpenseScreen: React.FC<AddExpenseScreenProps> = ({
         onBack();
       } catch (err) {
         setError(
-          formatFirestoreActionError(err, 'Could not save split expense. Please try again.')
+          formatDatabaseActionError(err, 'Could not save split expense. Please try again.')
         );
         setSaving(false);
       }
@@ -385,7 +385,7 @@ export const AddExpenseScreen: React.FC<AddExpenseScreenProps> = ({
       }
       onBack();
     } catch (err) {
-      setError(formatFirestoreActionError(err, 'Could not save expense. Please try again.'));
+      setError(formatDatabaseActionError(err, 'Could not save expense. Please try again.'));
       setSaving(false);
     }
   };
@@ -478,7 +478,7 @@ export const AddExpenseScreen: React.FC<AddExpenseScreenProps> = ({
               onUseTemplate={applyTemplate}
               onDeleteTemplate={(id) =>
                 void deleteTemplate(id).catch((err) =>
-                  showToast(formatFirestoreActionError(err, 'Could not remove template.'), 'warning')
+                  showToast(formatDatabaseActionError(err, 'Could not remove template.'), 'warning')
                 )
               }
             />

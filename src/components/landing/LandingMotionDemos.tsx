@@ -325,13 +325,13 @@ export const SecurityArchitectureDiagram: React.FC = () => {
     {
       Icon: KeyRound,
       title: 'Google OAuth Only',
-      detail: 'No Vaulto password to leak. Verified via Firebase Auth.',
+      detail: 'Sign in with your Google account.',
       color: '#FF6B00',
     },
     {
       Icon: Lock,
       title: 'Private Personal Space',
-      detail: 'Personal expenses & income are strictly owner-read in Firestore.',
+      detail: 'Only you can read your personal expenses and income.',
       color: '#8B2FC9',
     },
     {

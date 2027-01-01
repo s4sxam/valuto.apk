@@ -14,7 +14,7 @@ import { LiquidButton } from './LiquidButton';
 import { useVaulto } from '../context/VaultoContext';
 import { getWarrantyStatus } from '../domain/warranty';
 import { WarrantyItem } from '../types/models';
-import { formatFirestoreActionError } from '../utils/firestoreSanitizers';
+import { formatDatabaseActionError } from '../utils/dataSanitizers';
 import { formatRupees, generateId, sanitizeNumericInput } from '../utils/formatters';
 import {
   compressReceiptImage,
@@ -38,9 +38,9 @@ export const ReceiptVaultPanel: React.FC<ReceiptVaultPanelProps> = ({
   showForm,
   onSetShowForm,
 }) => {
-  const { firebaseUser, receipts, categories, addReceipt, deleteReceipt, showToast } =
+  const { authUser, receipts, categories, addReceipt, deleteReceipt, showToast } =
     useVaulto();
-  const uid = firebaseUser?.uid ?? '';
+  const uid = authUser?.uid ?? '';
 
   const [title, setTitle] = useState('');
   const [merchant, setMerchant] = useState('');
@@ -106,15 +106,9 @@ export const ReceiptVaultPanel: React.FC<ReceiptVaultPanelProps> = ({
     setSaving(true);
     try {
       const id = generateId();
-      let storedLocal = false;
-      if (photoPreview && uid) {
-        storedLocal = await saveReceiptPhotoLocal(uid, id, photoPreview);
-        if (!storedLocal) {
-          showToast(
-            'Browser blocked local photo storage; saving warranty metadata only.',
-            'info'
-          );
-        }
+      const storedLocal = Boolean(photoPreview && uid && await saveReceiptPhotoLocal(uid, id, photoPreview));
+      if (photoPreview && !storedLocal) {
+        showToast('Browser blocked local photo storage; saving warranty metadata only.', 'info');
       }
       await addReceipt({
         id,
@@ -129,7 +123,7 @@ export const ReceiptVaultPanel: React.FC<ReceiptVaultPanelProps> = ({
       });
       resetForm();
     } catch (err) {
-      showToast(formatFirestoreActionError(err, 'Could not save receipt.'), 'warning');
+      showToast(formatDatabaseActionError(err, 'Could not save receipt.'), 'warning');
     } finally {
       setSaving(false);
     }
@@ -460,7 +454,7 @@ export const ReceiptVaultPanel: React.FC<ReceiptVaultPanelProps> = ({
                           type="button"
                           onClick={() => {
                             void deleteReceipt(item.id).catch((err) =>
-                              showToast(formatFirestoreActionError(err, 'Could not delete receipt.'), 'warning')
+                              showToast(formatDatabaseActionError(err, 'Could not delete receipt.'), 'warning')
                             );
                             setConfirmDeleteId(null);
                           }}

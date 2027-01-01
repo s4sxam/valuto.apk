@@ -1,10 +1,25 @@
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
+import project from './supabase/project.json';
 
-export default defineConfig({
+export default defineConfig(({ command, mode }) => ({
   plugins: [
+    {
+      name: 'valuto-content-security-policy',
+      transformIndexHtml(html) {
+        const env = loadEnv(mode, '.', 'VITE_');
+        const origin = new URL(env.VITE_SUPABASE_URL?.trim() || project.url);
+        if (origin.protocol !== 'https:' && origin.protocol !== 'http:') {
+          throw new Error('VITE_SUPABASE_URL must be an HTTP or HTTPS URL.');
+        }
+        return html
+          .replace('__VALUTO_SUPABASE_ORIGIN__', origin.origin)
+          .replace('__VALUTO_DEV_SCRIPT__', command === 'serve' ? " 'unsafe-inline'" : '')
+          .replace('__VALUTO_DEV_CONNECT__', command === 'serve' ? ' ws: wss:' : '');
+      },
+    },
     react(),
     tailwindcss(),
     VitePWA({
@@ -16,8 +31,8 @@ export default defineConfig({
       includeAssets: ['icon.svg', 'apple-touch-icon.png', 'icon.png'],
       manifest: {
         id: '/',
-        name: 'Vaulto — Family & Personal Budget',
-        short_name: 'Vaulto',
+        name: 'Valuto — Family & Personal Budget',
+        short_name: 'Valuto',
         description:
           'Real-time family and personal expense tracker with cashflow, reminders, split bills, and spending analytics.',
         start_url: '/',
@@ -88,7 +103,7 @@ export default defineConfig({
       output: {
         manualChunks: {
           'vendor-react': ['react', 'react-dom'],
-          'vendor-firebase': ['firebase/app', 'firebase/auth', 'firebase/firestore'],
+          'vendor-supabase': ['@supabase/supabase-js'],
           'vendor-recharts': ['recharts'],
           'vendor-icons': ['lucide-react'],
         },
@@ -104,4 +119,4 @@ export default defineConfig({
     host: '0.0.0.0',
     port: 3000,
   },
-});
+}));

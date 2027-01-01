@@ -12,7 +12,7 @@ export function isNativeApp(): boolean {
   }
 }
 
-/** Sync native Android status bar colors and icon contrast with Vaulto's light/dark theme. */
+/** Sync native Android status bar colors and icon contrast with Valuto's light/dark theme. */
 export async function syncNativeStatusBar(darkMode: boolean): Promise<void> {
   if (!isNativeApp()) return;
   try {

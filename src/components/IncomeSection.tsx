@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { useVaulto } from '../context/VaultoContext';
 import { Income, IncomeSource } from '../types/models';
-import { formatFirestoreActionError, parseDateInputMs } from '../utils/firestoreSanitizers';
+import { formatDatabaseActionError, parseDateInputMs } from '../utils/dataSanitizers';
 import { formatDate, formatRupees, sanitizeNumericInput } from '../utils/formatters';
 
 interface IncomeTemplate {
@@ -108,7 +108,7 @@ function todayDateInput(month: number, year: number): string {
 
 export const IncomeSection: React.FC = () => {
   const {
-    firebaseUser,
+    authUser,
     incomes,
     totalIncome,
     totalSpent,
@@ -121,7 +121,7 @@ export const IncomeSection: React.FC = () => {
     deleteIncome,
     showToast,
   } = useVaulto();
-  const uid = firebaseUser?.uid ?? null;
+  const uid = authUser?.uid ?? null;
 
   const [expanded, setExpanded] = useState(false);
   const [showForm, setShowForm] = useState(false);
@@ -233,7 +233,7 @@ export const IncomeSection: React.FC = () => {
       setShowForm(false);
       setExpanded(true);
     } catch (err) {
-      setError(formatFirestoreActionError(err, 'Could not save income entry.'));
+      setError(formatDatabaseActionError(err, 'Could not save income entry.'));
     } finally {
       setSaving(false);
     }
@@ -252,7 +252,7 @@ export const IncomeSection: React.FC = () => {
       });
       setExpanded(true);
     } catch (err) {
-      showToast(formatFirestoreActionError(err, 'Could not log recurring income.'), 'warning');
+      showToast(formatDatabaseActionError(err, 'Could not log recurring income.'), 'warning');
     } finally {
       setLoggingTplId(null);
     }
@@ -440,7 +440,7 @@ export const IncomeSection: React.FC = () => {
                       onClick={() => {
                         void deleteIncome(inc.id).catch((err) =>
                           showToast(
-                            formatFirestoreActionError(err, 'Could not delete income.'),
+                            formatDatabaseActionError(err, 'Could not delete income.'),
                             'warning'
                           )
                         );

@@ -4,16 +4,16 @@ import {
   clampInt,
   clampNumber,
   clampStr,
-  formatFirestoreActionError,
-  isValidFirestoreId,
+  formatDatabaseActionError,
+  isValidRecordId,
   normalizeMemberProfile,
   parseDateInputMs,
   sanitizeEpochMs,
-  sanitizeFirestoreId,
+  sanitizeRecordId,
   sanitizeSplitParticipants,
-} from './firestoreSanitizers';
+} from './dataSanitizers';
 
-describe('firestoreSanitizers', () => {
+describe('dataSanitizers', () => {
   it('clampNumber and clampCurrency reject NaN and Infinity cleanly', () => {
     expect(clampNumber(Number.NaN, 1, 100, 10)).toBe(10);
     expect(clampNumber(Number.POSITIVE_INFINITY, 1, 100, 10)).toBe(10);
@@ -31,17 +31,17 @@ describe('firestoreSanitizers', () => {
     expect(clampInt(5.4, 1, 31, 1)).toBe(5);
   });
 
-  it('sanitizeFirestoreId cleans invalid characters and preserves valid IDs', () => {
-    expect(isValidFirestoreId('cat_1')).toBe(true);
-    expect(isValidFirestoreId('family-uuid_99')).toBe(true);
-    expect(isValidFirestoreId('')).toBe(false);
-    expect(isValidFirestoreId('bad/id space')).toBe(false);
-    expect(sanitizeFirestoreId('cat_1')).toBe('cat_1');
-    expect(sanitizeFirestoreId('bad/id space')).toBe('bad_id_space');
-    expect(sanitizeFirestoreId('   ', 'cat_other')).toBe('cat_other');
+  it('sanitizeRecordId cleans invalid characters and preserves valid IDs', () => {
+    expect(isValidRecordId('cat_1')).toBe(true);
+    expect(isValidRecordId('family-uuid_99')).toBe(true);
+    expect(isValidRecordId('')).toBe(false);
+    expect(isValidRecordId('bad/id space')).toBe(false);
+    expect(sanitizeRecordId('cat_1')).toBe('cat_1');
+    expect(sanitizeRecordId('bad/id space')).toBe('bad_id_space');
+    expect(sanitizeRecordId('   ', 'cat_other')).toBe('cat_other');
   });
 
-  it('normalizeMemberProfile matches Firestore 40-char name and 16-char emoji limits', () => {
+  it('normalizeMemberProfile matches the stored 40-char name and 16-char emoji limits', () => {
     const longName = 'A'.repeat(90);
     const normalized = normalizeMemberProfile({ name: `  ${longName}  `, emoji: '' });
     expect(normalized.name.length).toBe(40);
@@ -76,7 +76,7 @@ describe('firestoreSanitizers', () => {
     expect(clean[1].share).toBe(12.35);
   });
 
-  it('formatFirestoreActionError maps wrapped JSON Firestore errors cleanly', () => {
+  it('formatDatabaseActionError maps permission failures to a readable message', () => {
     const wrapped = new Error(
       JSON.stringify({
         error: 'Missing or insufficient permissions.',
@@ -84,14 +84,9 @@ describe('firestoreSanitizers', () => {
         path: 'expenses/123',
       })
     );
-    expect(formatFirestoreActionError(wrapped)).toBe(
-      'Permission denied while syncing with Firebase.'
+    expect(formatDatabaseActionError(wrapped)).toBe(
+      'Your account does not have permission to make this change.'
     );
-    const quotaErr = new Error(
-      JSON.stringify({
-        error: "Quota exceeded for quota metric 'Free daily read units per project'.",
-      })
-    );
-    expect(formatFirestoreActionError(quotaErr)).toMatch(/quota exceeded/i);
+    expect(formatDatabaseActionError(new Error('Failed to fetch'))).toMatch(/check your connection/i);
   });
 });

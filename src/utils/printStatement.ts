@@ -100,7 +100,7 @@ export function printMonthlyStatement(input: {
 <html>
 <head>
   <meta charset="utf-8" />
-  <title>Vaulto Statement - ${escapeHtml(monthLabel)}</title>
+  <title>Valuto Statement - ${escapeHtml(monthLabel)}</title>
   <style>
     @page { margin: 16mm; size: A4; }
     * { box-sizing: border-box; }
@@ -145,7 +145,7 @@ export function printMonthlyStatement(input: {
 <body>
   <div class="header">
     <div>
-      <p class="brand">Vaulto Monthly Statement</p>
+      <p class="brand">Valuto Monthly Statement</p>
       <p class="sub">${escapeHtml(spaceLabel)} · ${escapeHtml(monthLabel)}</p>
     </div>
     <p class="sub">Generated ${escapeHtml(
@@ -196,7 +196,7 @@ export function printMonthlyStatement(input: {
       : ''
   }
 
-  <p class="footer">Vaulto · Generated privately on your device</p>
+  <p class="footer">Valuto · Generated privately on your device</p>
 </body>
 </html>`;
 

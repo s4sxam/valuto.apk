@@ -2,7 +2,7 @@ import { formatCalendarDate } from './dates';
 import { matchMerchantRule, readMerchantRules } from './merchantRules';
 import { toMinorUnits } from './money';
 import { Category, Expense, PaymentMethod } from '../types/models';
-import { MAX_TIMESTAMP_MS, MIN_TIMESTAMP_MS } from '../utils/firestoreSanitizers';
+import { MAX_TIMESTAMP_MS, MIN_TIMESTAMP_MS } from '../utils/dataSanitizers';
 
 export interface ParsedImportRow {
   id: string;

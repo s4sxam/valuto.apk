@@ -60,7 +60,7 @@ import {
   isCurrentRealMonth,
   sanitizeNumericInput,
 } from '../utils/formatters';
-import { formatFirestoreActionError } from '../utils/firestoreSanitizers';
+import { formatDatabaseActionError } from '../utils/dataSanitizers';
 import { getReminderStatus } from '../utils/reminderStatus';
 
 interface HomeScreenProps {
@@ -228,7 +228,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       showToast(`Loaded ${rows.length} expenses across the past 6 months`, 'info');
     } catch (err) {
       showToast(
-        formatFirestoreActionError(err, 'Could not search past months.'),
+        formatDatabaseActionError(err, 'Could not search past months.'),
         'warning'
       );
     } finally {
@@ -246,7 +246,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         showToast(`Personal budget set to ${formatRupees(amount)}`);
       }
     } catch (err) {
-      showToast(formatFirestoreActionError(err, 'Could not update budget.'), 'warning');
+      showToast(formatDatabaseActionError(err, 'Could not update budget.'), 'warning');
       throw err;
     }
   };
@@ -255,7 +255,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     try {
       await deleteExpense(id);
     } catch (err) {
-      showToast(formatFirestoreActionError(err, 'Could not delete expense.'), 'warning');
+      showToast(formatDatabaseActionError(err, 'Could not delete expense.'), 'warning');
     }
   };
 
@@ -395,7 +395,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             <VaultoLogo size={32} className="shrink-0" />
             <div className="min-w-0">
               <h1 className="text-lg font-extrabold tracking-tight text-text-primary leading-tight whitespace-nowrap">
-                Vaulto
+                Valuto
               </h1>
               <p className="text-xs font-medium text-text-secondary leading-tight">
                 {monthLabel}
@@ -583,7 +583,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               onUseTemplate={onUseTemplate}
               onDeleteTemplate={(id) =>
                 void deleteTemplate(id).catch((err) =>
-                  showToast(formatFirestoreActionError(err, 'Could not remove template.'), 'warning')
+                  showToast(formatDatabaseActionError(err, 'Could not remove template.'), 'warning')
                 )
               }
             />

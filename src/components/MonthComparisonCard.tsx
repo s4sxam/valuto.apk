@@ -21,7 +21,7 @@ import { formatMonthYear, formatRupees } from '../utils/formatters';
 
 export const MonthComparisonCard: React.FC = () => {
   const {
-    firebaseUser,
+    authUser,
     family,
     activeSpace,
     month,
@@ -43,7 +43,7 @@ export const MonthComparisonCard: React.FC = () => {
   const ownerOrFamilyId =
     activeSpace === SpaceType.FAMILY
       ? family?.id ?? ''
-      : firebaseUser?.uid ?? '';
+      : authUser?.uid ?? '';
 
   useEffect(() => {
     let active = true;

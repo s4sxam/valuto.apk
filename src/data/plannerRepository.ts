@@ -7,12 +7,11 @@ import {
   query,
   serverTimestamp,
   setDoc,
-  Timestamp,
+  timestampMs,
   Unsubscribe,
   updateDoc,
-} from 'firebase/firestore';
-import { db } from '../firebase/config';
-import { handleFirestoreError, OperationType } from '../firebase/errors';
+} from '../supabase/documents';
+import { handleDatabaseError, OperationType } from '../supabase/errors';
 import {
   FuturePlan,
   PlanPriority,
@@ -27,15 +26,13 @@ import { MAX_VAULT_ACTIVITY } from '../domain/vaults';
 import {
   clampInt,
   clampStr,
-  isValidFirestoreId,
+  isValidRecordId,
   sanitizeEpochMs,
-} from '../utils/firestoreSanitizers';
+} from '../utils/dataSanitizers';
 import { generateId } from '../utils/formatters';
 
 function toEpochMs(value: unknown): number {
-  if (value instanceof Timestamp) return value.toMillis();
-  if (typeof value === 'number' && Number.isFinite(value)) return value;
-  return Date.now();
+  return timestampMs(value) ?? Date.now();
 }
 
 function forwardSnapshotError(
@@ -45,7 +42,7 @@ function forwardSnapshotError(
   onError?: (err: Error) => void
 ): void {
   try {
-    handleFirestoreError(error, op, path);
+    handleDatabaseError(error, op, path);
   } catch (err) {
     if (onError && err instanceof Error) {
       onError(err);
@@ -140,7 +137,7 @@ function sanitizeVaultActivityList(raw: unknown): VaultActivity[] {
   for (const entry of raw.slice(0, MAX_VAULT_ACTIVITY)) {
     if (!entry || typeof entry !== 'object') continue;
     const obj = entry as Record<string, unknown>;
-    const id = typeof obj.id === 'string' && isValidFirestoreId(obj.id) ? obj.id : generateId();
+    const id = typeof obj.id === 'string' && isValidRecordId(obj.id) ? obj.id : generateId();
     const type = obj.type === 'WITHDRAW' ? 'WITHDRAW' : 'DEPOSIT';
     const amount = typeof obj.amount === 'number' && Number.isFinite(obj.amount) && obj.amount > 0
       ? obj.amount
@@ -189,7 +186,7 @@ export const plannerRepository = {
     onError?: (err: Error) => void
   ): Unsubscribe {
     const path = `users/${uid}/reminders`;
-    const q = query(collection(db, 'users', uid, 'reminders'), limit(100));
+    const q = query(collection('users', uid, 'reminders'), limit(100));
     return onSnapshot(
       q,
       (snap) => {
@@ -237,9 +234,9 @@ export const plannerRepository = {
       createdAt: serverTimestamp(),
     };
     try {
-      await setDoc(doc(db, 'users', uid, 'reminders', id), payload);
+      await setDoc(doc('users', uid, 'reminders', id), payload);
     } catch (error) {
-      handleFirestoreError(error, OperationType.CREATE, path);
+      handleDatabaseError(error, OperationType.CREATE, path);
     }
   },
 
@@ -248,17 +245,17 @@ export const plannerRepository = {
     reminderId: string,
     monthKey: string
   ): Promise<void> {
-    if (!isValidFirestoreId(reminderId)) return;
+    if (!isValidRecordId(reminderId)) return;
     const path = `users/${uid}/reminders/${reminderId}`;
     const validKey = /^(([1-9]|1[0-2])-[0-9]{4})?$/.test(monthKey)
       ? monthKey
       : '';
     try {
-      await updateDoc(doc(db, 'users', uid, 'reminders', reminderId), {
+      await updateDoc(doc('users', uid, 'reminders', reminderId), {
         lastPaidMonth: validKey,
       });
     } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, path);
+      handleDatabaseError(error, OperationType.UPDATE, path);
     }
   },
 
@@ -272,7 +269,7 @@ export const plannerRepository = {
       completed: boolean;
     }
   ): Promise<void> {
-    if (!isValidFirestoreId(reminderId)) return;
+    if (!isValidRecordId(reminderId)) return;
     const path = `users/${uid}/reminders/${reminderId}`;
     const validLegacyKey = /^(([1-9]|1[0-2])-[0-9]{4})?$/.test(patch.lastPaidMonth)
       ? patch.lastPaidMonth
@@ -284,14 +281,14 @@ export const plannerRepository = {
       .filter((k) => typeof k === 'string' && /^[a-zA-Z0-9_-]{1,20}$/.test(k))
       .slice(-60);
     try {
-      await updateDoc(doc(db, 'users', uid, 'reminders', reminderId), {
+      await updateDoc(doc('users', uid, 'reminders', reminderId), {
         lastPaidMonth: validLegacyKey,
         paidOccurrenceKeys: safePaid,
         skippedOccurrenceKeys: safeSkipped,
         completed: Boolean(patch.completed),
       });
     } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, path);
+      handleDatabaseError(error, OperationType.UPDATE, path);
     }
   },
 
@@ -308,7 +305,7 @@ export const plannerRepository = {
       note: string;
     }
   ): Promise<void> {
-    if (!isValidFirestoreId(reminderId)) return;
+    if (!isValidRecordId(reminderId)) return;
     const path = `users/${uid}/reminders/${reminderId}`;
     const safeAmount = assertValidAmount(input.amount, {
       min: 0.01,
@@ -317,7 +314,7 @@ export const plannerRepository = {
     });
     const safeDay = clampInt(input.dueDay, 1, 31, 1);
     try {
-      await updateDoc(doc(db, 'users', uid, 'reminders', reminderId), {
+      await updateDoc(doc('users', uid, 'reminders', reminderId), {
         title: clampStr(input.title, 40) || 'Bill Reminder',
         amount: safeAmount,
         dueDay: safeDay,
@@ -327,17 +324,17 @@ export const plannerRepository = {
         note: clampStr(input.note, 100),
       });
     } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, path);
+      handleDatabaseError(error, OperationType.UPDATE, path);
     }
   },
 
   async deleteReminder(uid: string, reminderId: string): Promise<void> {
-    if (!isValidFirestoreId(reminderId)) return;
+    if (!isValidRecordId(reminderId)) return;
     const path = `users/${uid}/reminders/${reminderId}`;
     try {
-      await deleteDoc(doc(db, 'users', uid, 'reminders', reminderId));
+      await deleteDoc(doc('users', uid, 'reminders', reminderId));
     } catch (error) {
-      handleFirestoreError(error, OperationType.DELETE, path);
+      handleDatabaseError(error, OperationType.DELETE, path);
     }
   },
 
@@ -349,7 +346,7 @@ export const plannerRepository = {
     onError?: (err: Error) => void
   ): Unsubscribe {
     const path = `users/${uid}/plans`;
-    const q = query(collection(db, 'users', uid, 'plans'), limit(100));
+    const q = query(collection('users', uid, 'plans'), limit(100));
     return onSnapshot(
       q,
       (snap) => {
@@ -420,9 +417,9 @@ export const plannerRepository = {
       createdAt: serverTimestamp(),
     };
     try {
-      await setDoc(doc(db, 'users', uid, 'plans', id), payload);
+      await setDoc(doc('users', uid, 'plans', id), payload);
     } catch (error) {
-      handleFirestoreError(error, OperationType.CREATE, path);
+      handleDatabaseError(error, OperationType.CREATE, path);
     }
   },
 
@@ -431,7 +428,7 @@ export const plannerRepository = {
     planId: string,
     savedAmount: number
   ): Promise<void> {
-    if (!isValidFirestoreId(planId)) return;
+    if (!isValidRecordId(planId)) return;
     const path = `users/${uid}/plans/${planId}`;
     const safeSaved = assertValidAmount(savedAmount, {
       min: 0,
@@ -439,11 +436,11 @@ export const plannerRepository = {
       label: 'Saved amount',
     });
     try {
-      await updateDoc(doc(db, 'users', uid, 'plans', planId), {
+      await updateDoc(doc('users', uid, 'plans', planId), {
         savedAmount: safeSaved,
       });
     } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, path);
+      handleDatabaseError(error, OperationType.UPDATE, path);
     }
   },
 
@@ -453,7 +450,7 @@ export const plannerRepository = {
     purchased: boolean,
     savedAmount?: number
   ): Promise<void> {
-    if (!isValidFirestoreId(planId)) return;
+    if (!isValidRecordId(planId)) return;
     const path = `users/${uid}/plans/${planId}`;
     const patch: { purchased: boolean; savedAmount?: number } = {
       purchased: Boolean(purchased),
@@ -466,9 +463,9 @@ export const plannerRepository = {
       });
     }
     try {
-      await updateDoc(doc(db, 'users', uid, 'plans', planId), patch);
+      await updateDoc(doc('users', uid, 'plans', planId), patch);
     } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, path);
+      handleDatabaseError(error, OperationType.UPDATE, path);
     }
   },
 
@@ -487,7 +484,7 @@ export const plannerRepository = {
       note: string;
     }
   ): Promise<void> {
-    if (!isValidFirestoreId(planId)) return;
+    if (!isValidRecordId(planId)) return;
     const path = `users/${uid}/plans/${planId}`;
     const safeTarget = assertValidAmount(input.targetAmount, {
       min: 1,
@@ -508,7 +505,7 @@ export const plannerRepository = {
       ? input.targetDate
       : '';
     try {
-      await updateDoc(doc(db, 'users', uid, 'plans', planId), {
+      await updateDoc(doc('users', uid, 'plans', planId), {
         title: clampStr(input.title, 40) || 'Future Purchase',
         targetAmount: safeTarget,
         savedAmount: safeSaved,
@@ -520,17 +517,17 @@ export const plannerRepository = {
         note: clampStr(input.note, 100),
       });
     } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, path);
+      handleDatabaseError(error, OperationType.UPDATE, path);
     }
   },
 
   async deletePlan(uid: string, planId: string): Promise<void> {
-    if (!isValidFirestoreId(planId)) return;
+    if (!isValidRecordId(planId)) return;
     const path = `users/${uid}/plans/${planId}`;
     try {
-      await deleteDoc(doc(db, 'users', uid, 'plans', planId));
+      await deleteDoc(doc('users', uid, 'plans', planId));
     } catch (error) {
-      handleFirestoreError(error, OperationType.DELETE, path);
+      handleDatabaseError(error, OperationType.DELETE, path);
     }
   },
 
@@ -542,7 +539,7 @@ export const plannerRepository = {
     onError?: (err: Error) => void
   ): Unsubscribe {
     const path = `users/${uid}/vaults`;
-    const q = query(collection(db, 'users', uid, 'vaults'), limit(100));
+    const q = query(collection('users', uid, 'vaults'), limit(100));
     return onSnapshot(
       q,
       (snap) => {
@@ -625,9 +622,9 @@ export const plannerRepository = {
       createdAt: serverTimestamp(),
     };
     try {
-      await setDoc(doc(db, 'users', uid, 'vaults', id), payload);
+      await setDoc(doc('users', uid, 'vaults', id), payload);
     } catch (error) {
-      handleFirestoreError(error, OperationType.CREATE, path);
+      handleDatabaseError(error, OperationType.CREATE, path);
     }
   },
 
@@ -646,7 +643,7 @@ export const plannerRepository = {
       note: string;
     }
   ): Promise<void> {
-    if (!isValidFirestoreId(vaultId)) return;
+    if (!isValidRecordId(vaultId)) return;
     const path = `users/${uid}/vaults/${vaultId}`;
     const safeTarget = assertValidAmount(input.targetAmount, {
       min: 1,
@@ -662,7 +659,7 @@ export const plannerRepository = {
       ? input.targetDate
       : '';
     try {
-      await updateDoc(doc(db, 'users', uid, 'vaults', vaultId), {
+      await updateDoc(doc('users', uid, 'vaults', vaultId), {
         title: clampStr(input.title, 40) || 'Savings Vault',
         targetAmount: safeTarget,
         monthlyTarget: safeMonthly,
@@ -674,7 +671,7 @@ export const plannerRepository = {
         note: clampStr(input.note, 100),
       });
     } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, path);
+      handleDatabaseError(error, OperationType.UPDATE, path);
     }
   },
 
@@ -684,7 +681,7 @@ export const plannerRepository = {
     nextAmount: number,
     nextActivity: readonly VaultActivity[]
   ): Promise<void> {
-    if (!isValidFirestoreId(vaultId)) return;
+    if (!isValidRecordId(vaultId)) return;
     const path = `users/${uid}/vaults/${vaultId}`;
     const safeAmount = assertValidAmount(nextAmount, {
       min: 0,
@@ -693,22 +690,22 @@ export const plannerRepository = {
     });
     const safeActivity = sanitizeVaultActivityList(nextActivity);
     try {
-      await updateDoc(doc(db, 'users', uid, 'vaults', vaultId), {
+      await updateDoc(doc('users', uid, 'vaults', vaultId), {
         currentAmount: safeAmount,
         recentActivity: safeActivity,
       });
     } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, path);
+      handleDatabaseError(error, OperationType.UPDATE, path);
     }
   },
 
   async deleteVault(uid: string, vaultId: string): Promise<void> {
-    if (!isValidFirestoreId(vaultId)) return;
+    if (!isValidRecordId(vaultId)) return;
     const path = `users/${uid}/vaults/${vaultId}`;
     try {
-      await deleteDoc(doc(db, 'users', uid, 'vaults', vaultId));
+      await deleteDoc(doc('users', uid, 'vaults', vaultId));
     } catch (error) {
-      handleFirestoreError(error, OperationType.DELETE, path);
+      handleDatabaseError(error, OperationType.DELETE, path);
     }
   },
 };

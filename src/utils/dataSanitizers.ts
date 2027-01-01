@@ -73,11 +73,11 @@ export function clampInt(
   return Math.min(Math.max(Math.round(n), min), max);
 }
 
-export function isValidFirestoreId(value: unknown): value is string {
+export function isValidRecordId(value: unknown): value is string {
   return typeof value === 'string' && DOC_ID_REGEX.test(value.trim());
 }
 
-export function sanitizeFirestoreId(value: unknown, fallback = 'other'): string {
+export function sanitizeRecordId(value: unknown, fallback = 'other'): string {
   if (typeof value === 'string') {
     const trimmed = value.trim();
     if (DOC_ID_REGEX.test(trimmed)) return trimmed;
@@ -131,7 +131,7 @@ export function sanitizeSplitParticipants(
   });
 }
 
-export function formatFirestoreActionError(
+export function formatDatabaseActionError(
   error: unknown,
   fallback = 'Sync failed. Please try again.'
 ): string {
@@ -146,17 +146,11 @@ export function formatFirestoreActionError(
     // plain error message
   }
   const lower = inner.toLowerCase();
-  if (lower.includes('quota exceeded')) {
-    return 'Firestore daily quota exceeded. Please try again after midnight Pacific.';
-  }
-  if (lower.includes('requires an index')) {
-    return 'A Firestore index is required for this query.';
-  }
   if (lower.includes('permission-denied') || lower.includes('insufficient permissions')) {
-    return 'Permission denied while syncing with Firebase.';
+    return 'Your account does not have permission to make this change.';
   }
-  if (lower.includes('client is offline') || lower.includes('network')) {
-    return 'You appear to be offline. Changes could not be saved.';
+  if (/offline|network|failed to fetch|load failed/.test(lower)) {
+    return 'Could not reach Valuto. Check your connection and try again.';
   }
   return fallback;
 }

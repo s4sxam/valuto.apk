@@ -11,7 +11,7 @@ interface VaultoSplashLoaderProps {
 const PHASE_COPY: Record<LoadingPhase, string> = {
   auth: 'Checking your account…',
   family: 'Syncing your household ledger…',
-  boot: 'Opening Vaulto…',
+  boot: 'Opening Valuto…',
 };
 
 const SLOW_THRESHOLD_MS = 5000;
@@ -70,7 +70,7 @@ export const VaultoSplashLoader: React.FC<VaultoSplashLoaderProps> = ({
         </div>
 
         <h1 className="text-2xl font-extrabold tracking-tight text-text-primary">
-          Vaulto
+          Valuto
         </h1>
         <p
           key={phase}

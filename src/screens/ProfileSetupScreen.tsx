@@ -13,11 +13,11 @@ import {
 import { AVATAR_PRESETS, AvatarBadge } from '../components/AvatarBadge';
 import { useVaulto } from '../context/VaultoContext';
 import {
-  formatFirestoreActionError,
+  formatDatabaseActionError,
   isValidUsername,
   normalizeUsernameInput,
   sanitizePhotoUrl,
-} from '../utils/firestoreSanitizers';
+} from '../utils/dataSanitizers';
 import { compressProfilePhoto } from '../utils/imageUpload';
 
 interface ProfileSetupScreenProps {
@@ -28,7 +28,7 @@ export const ProfileSetupScreen: React.FC<ProfileSetupScreenProps> = ({
   onComplete,
 }) => {
   const {
-    firebaseUser,
+    authUser,
     profile,
     checkUsernameAvailable,
     saveProfileSetup,
@@ -46,7 +46,7 @@ export const ProfileSetupScreen: React.FC<ProfileSetupScreenProps> = ({
     return base.slice(0, 20);
   })();
 
-  const [name, setName] = useState(profile?.name || firebaseUser?.displayName || '');
+  const [name, setName] = useState(profile?.name || authUser?.displayName || '');
   const [username, setUsername] = useState(profile?.username || suggestedUsername);
   const [emoji, setEmoji] = useState(profile?.emoji || 'avatar:father');
   const [photoUrl, setPhotoUrl] = useState(profile?.photoUrl || '');
@@ -59,7 +59,7 @@ export const ProfileSetupScreen: React.FC<ProfileSetupScreenProps> = ({
   const [error, setError] = useState('');
   const [copiedId, setCopiedId] = useState(false);
 
-  const googlePhoto = sanitizePhotoUrl(firebaseUser?.photoURL || '');
+  const googlePhoto = sanitizePhotoUrl(authUser?.photoURL || '');
 
   useEffect(() => {
     const clean = normalizeUsernameInput(username);
@@ -158,7 +158,7 @@ export const ProfileSetupScreen: React.FC<ProfileSetupScreenProps> = ({
       setError(
         err instanceof Error
           ? err.message
-          : formatFirestoreActionError(err, 'Could not save profile.')
+          : formatDatabaseActionError(err, 'Could not save profile.')
       );
     } finally {
       setSaving(false);

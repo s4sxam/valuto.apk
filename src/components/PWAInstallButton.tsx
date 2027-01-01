@@ -25,7 +25,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
   if (!isInstallable && !isIOS) {
     return (
       <p className="text-xs text-text-secondary">
-        Install Vaulto from your browser menu (Add to Home Screen or Install App) for quick offline access.
+        Install Valuto from your browser menu (Add to Home Screen or Install App) for quick offline access.
       </p>
     );
   }
@@ -38,7 +38,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
         className={`inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-saffron px-4 text-sm font-bold text-white transition-colors hover:bg-saffron-dark ${className}`}
       >
         <Download size={16} strokeWidth={2.2} />
-        <span>Install Vaulto App</span>
+        <span>Install Valuto App</span>
       </button>
 
       {showIOSGuide && (

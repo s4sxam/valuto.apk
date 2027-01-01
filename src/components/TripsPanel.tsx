@@ -14,7 +14,7 @@ import { SmoothAccordion } from './SmoothAccordion';
 import { useVaulto } from '../context/VaultoContext';
 import { computeTripSummary, MAX_TRIP_ITEMS } from '../domain/trips';
 import { TripBudget } from '../types/models';
-import { formatFirestoreActionError } from '../utils/firestoreSanitizers';
+import { formatDatabaseActionError } from '../utils/dataSanitizers';
 import { formatRupees, sanitizeNumericInput } from '../utils/formatters';
 
 interface TripsPanelProps {
@@ -113,7 +113,7 @@ export const TripsPanel: React.FC<TripsPanelProps> = ({
       }
       resetForm();
     } catch (err) {
-      showToast(formatFirestoreActionError(err, 'Could not save trip.'), 'warning');
+      showToast(formatDatabaseActionError(err, 'Could not save trip.'), 'warning');
     } finally {
       setSaving(false);
     }
@@ -136,7 +136,7 @@ export const TripsPanel: React.FC<TripsPanelProps> = ({
       setItemTitle('');
       setItemAmount('');
     } catch (err) {
-      showToast(formatFirestoreActionError(err, 'Could not add item.'), 'warning');
+      showToast(formatDatabaseActionError(err, 'Could not add item.'), 'warning');
     } finally {
       setBusyId(null);
     }
@@ -343,7 +343,7 @@ export const TripsPanel: React.FC<TripsPanelProps> = ({
                           type="button"
                           onClick={() => {
                             void deleteTrip(trip.id).catch((err) =>
-                              showToast(formatFirestoreActionError(err, 'Could not delete trip.'), 'warning')
+                              showToast(formatDatabaseActionError(err, 'Could not delete trip.'), 'warning')
                             );
                             setConfirmDeleteId(null);
                           }}
@@ -486,7 +486,7 @@ export const TripsPanel: React.FC<TripsPanelProps> = ({
                                 type="button"
                                 onClick={() =>
                                   void deleteTripItem(trip, item.id).catch((err) =>
-                                    showToast(formatFirestoreActionError(err, 'Could not remove item.'), 'warning')
+                                    showToast(formatDatabaseActionError(err, 'Could not remove item.'), 'warning')
                                   )
                                 }
                                 aria-label={`Remove ${item.title}`}

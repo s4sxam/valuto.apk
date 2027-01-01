@@ -281,7 +281,7 @@ export function buildWrappedShareText(
   formatAmount: (n: number) => string
 ): string {
   const lines = [
-    `Vaulto Monthly Wrapped — ${heading}`,
+    `Valuto Monthly Wrapped — ${heading}`,
     `Spent: ${formatAmount(wrapped.totalSpent)} across ${wrapped.transactionCount} entries`,
     `Avg / day: ${formatAmount(wrapped.avgDailySpend)}`,
   ];
@@ -536,7 +536,7 @@ export function buildYearlyWrappedShareText(
   formatAmount: (n: number) => string
 ): string {
   const lines = [
-    `Vaulto ${wrapped.year} Yearly Wrapped — ${spaceLabel}`,
+    `Valuto ${wrapped.year} Yearly Wrapped — ${spaceLabel}`,
     `Persona: ${wrapped.persona.label}`,
     `Total Spent: ${formatAmount(wrapped.totalSpent)} across ${wrapped.transactionCount} entries`,
     `Monthly Avg: ${formatAmount(wrapped.avgMonthlySpend)} (${wrapped.activeMonths} active months)`,

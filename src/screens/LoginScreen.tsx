@@ -46,10 +46,11 @@ const RevealBlock: React.FC<{
 };
 
 export const LoginScreen: React.FC<LoginScreenProps> = ({ onSignIn }) => {
-  const { darkMode, toggleDarkMode } = useVaulto();
+  const { darkMode, toggleDarkMode, authError } = useVaulto();
   const scrollProgress = useScrollProgress();
   const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [signInError, setError] = useState<string | null>(null);
+  const error = signInError ?? authError;
 
   const handleSignIn = async () => {
     setIsLoading(true);
@@ -91,7 +92,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSignIn }) => {
           >
             <VaultoLogo size={30} />
             <span className="text-lg font-extrabold tracking-tight text-text-primary">
-              Vaulto
+              Valuto
             </span>
           </a>
 
@@ -217,20 +218,20 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSignIn }) => {
           </div>
         </section>
 
-        {/* ── SECTION 01: What Vaulto Does ─────────────────────────────────── */}
+        {/* ── SECTION 01: What Valuto Does ─────────────────────────────────── */}
         <section
           id="what-we-do"
           className="mx-auto w-full max-w-6xl scroll-mt-20 px-5 py-16 sm:px-8 lg:py-24"
         >
           <RevealBlock className="max-w-2xl">
             <p className="text-xs font-bold tracking-wide text-family-blue">
-              What Vaulto Does
+              What Valuto Does
             </p>
             <h2 className="mt-2 text-3xl font-extrabold tracking-tight text-balance text-text-primary sm:text-4xl">
               Two clear financial spaces designed for real households.
             </h2>
             <p className="mt-3 text-sm leading-relaxed text-text-secondary sm:text-base">
-              Most budget apps force you to mix shared family groceries with private gifts or personal savings. Vaulto separates them cleanly with one tap.
+              Most budget apps force you to mix shared family groceries with private gifts or personal savings. Valuto separates them cleanly with one tap.
             </p>
           </RevealBlock>
 
@@ -436,20 +437,20 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSignIn }) => {
           </div>
         </section>
 
-        {/* ── SECTION 03: Why Trust Vaulto ─────────────────────────────────── */}
+        {/* ── SECTION 03: Why Trust Valuto ─────────────────────────────────── */}
         <section
           id="why-trust-us"
           className="mx-auto w-full max-w-6xl scroll-mt-20 px-5 py-16 sm:px-8 lg:py-24"
         >
           <RevealBlock className="mb-8 max-w-2xl">
             <p className="text-xs font-bold tracking-wide text-deep-green">
-              Why Trust Vaulto
+              Why Trust Valuto
             </p>
             <h2 className="mt-2 text-3xl font-extrabold tracking-tight text-balance text-text-primary sm:text-4xl">
               Built around privacy boundaries, not invasive bank scraping.
             </h2>
             <p className="mt-3 text-sm leading-relaxed text-text-secondary sm:text-base">
-              Vaulto never asks for banking credentials, card numbers, or SMS access. Every document read and write is strictly enforced by database security rules.
+              Valuto never asks for banking credentials, card numbers, or SMS access. Every document read and write is strictly enforced by database security rules.
             </p>
           </RevealBlock>
 
@@ -520,7 +521,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSignIn }) => {
               <p className="mt-5 inline-flex items-center gap-1.5 text-xs text-text-secondary">
                 <Lock size={12} aria-hidden="true" />
                 <span>
-                  Protected by Firebase Authentication <span aria-hidden="true">·</span> Export your full JSON ledger anytime
+                  Protected by Supabase Auth <span aria-hidden="true">·</span> Export your full JSON ledger anytime
                 </span>
               </p>
             </div>
@@ -533,7 +534,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSignIn }) => {
         <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-6 text-xs text-text-secondary sm:px-8">
           <div className="flex items-center gap-2">
             <VaultoLogo size={20} />
-            <span className="font-bold text-text-primary">Vaulto</span>
+            <span className="font-bold text-text-primary">Valuto</span>
             <span aria-hidden="true">·</span>
             <span>Family &amp; Personal Budget Ledger</span>
           </div>

@@ -35,7 +35,7 @@ import {
   NetWorthItem,
   NetWorthKind,
 } from '../../types/models';
-import { formatFirestoreActionError } from '../../utils/firestoreSanitizers';
+import { formatDatabaseActionError } from '../../utils/dataSanitizers';
 import { formatDate, formatRupees, sanitizeNumericInput } from '../../utils/formatters';
 import { AnimatedNumber } from '../AnimatedNumber';
 import { AnimatedSegmentedTabs } from '../AnimatedSegmentedTabs';
@@ -195,7 +195,7 @@ export const NetWorthTrackerTool: React.FC = () => {
       }
       resetForm();
     } catch (err) {
-      showToast(formatFirestoreActionError(err, 'Could not save entry.'), 'warning');
+      showToast(formatDatabaseActionError(err, 'Could not save entry.'), 'warning');
     } finally {
       setSaving(false);
     }
@@ -221,7 +221,7 @@ export const NetWorthTrackerTool: React.FC = () => {
       setInlineEditId(null);
       setInlineAmount('');
     } catch (err) {
-      showToast(formatFirestoreActionError(err, 'Could not update balance.'), 'warning');
+      showToast(formatDatabaseActionError(err, 'Could not update balance.'), 'warning');
     } finally {
       setBusyId(null);
     }
@@ -233,7 +233,7 @@ export const NetWorthTrackerTool: React.FC = () => {
       await deleteNetWorthItem(itemId);
       setConfirmDeleteId(null);
     } catch (err) {
-      showToast(formatFirestoreActionError(err, 'Could not remove entry.'), 'warning');
+      showToast(formatDatabaseActionError(err, 'Could not remove entry.'), 'warning');
     } finally {
       setBusyId(null);
     }
@@ -244,7 +244,7 @@ export const NetWorthTrackerTool: React.FC = () => {
     try {
       await syncVaultsToNetWorth();
     } catch (err) {
-      showToast(formatFirestoreActionError(err, 'Could not sync vaults.'), 'warning');
+      showToast(formatDatabaseActionError(err, 'Could not sync vaults.'), 'warning');
     } finally {
       setSyncingVaults(false);
     }

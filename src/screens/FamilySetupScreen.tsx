@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import { useVaulto } from '../context/VaultoContext';
 import { budgetRepository } from '../data/budgetRepository';
-import { formatFirestoreActionError } from '../utils/firestoreSanitizers';
+import { formatDatabaseActionError } from '../utils/dataSanitizers';
 
 interface FamilySetupScreenProps {
   onSkip: () => void;
@@ -92,7 +92,7 @@ export const FamilySetupScreen: React.FC<FamilySetupScreenProps> = ({
       if (created) onComplete();
     } catch (err) {
       setBudgetError(
-        formatFirestoreActionError(
+        formatDatabaseActionError(
           err,
           'Could not create family group. Please try again.'
         )
@@ -128,7 +128,7 @@ export const FamilySetupScreen: React.FC<FamilySetupScreenProps> = ({
       }
     } catch (err) {
       setJoinError(
-        formatFirestoreActionError(
+        formatDatabaseActionError(
           err,
           'Could not send join request. Check the Family ID and try again.'
         )

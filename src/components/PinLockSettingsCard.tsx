@@ -108,7 +108,7 @@ export const PinLockSettingsCard: React.FC<PinLockSettingsCardProps> = ({
             <p className="text-xs text-text-secondary">
               {config
                 ? 'Active on this device · 4-digit salted SHA-256 lock'
-                : 'Require a 4-digit PIN when reopening Vaulto on this device'}
+                : 'Require a 4-digit PIN when reopening Valuto on this device'}
             </p>
           </div>
         </div>

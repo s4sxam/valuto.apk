@@ -2,7 +2,7 @@
  * Centralized date and timezone utilities.
  *
  * Explicitly separates:
- * 1. Absolute instants (epoch milliseconds / Firestore Timestamps)
+ * 1. Absolute instants (epoch milliseconds / UTC timestamps)
  * 2. Local financial calendar dates ("YYYY-MM-DD") in the user's timezone
  *
  * Avoids using `toISOString().slice(0, 10)` for local financial days, which

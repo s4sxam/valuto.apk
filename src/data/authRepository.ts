@@ -1,31 +1,22 @@
-import { FirebaseAuthentication } from '@capacitor-firebase/authentication';
-import {
-  GoogleAuthProvider,
-  signInWithCredential,
-  signInWithPopup,
-  signOut as firebaseSignOut,
-  User,
-} from 'firebase/auth';
+import { beginGoogleSignIn, endSession, type AuthUser } from '../supabase/auth';
+export type { GoogleSignInOutcome } from '../supabase/auth';
 import {
   doc,
   getDoc,
   runTransaction,
   serverTimestamp,
-  setDoc,
-  Timestamp,
+  timestampMs,
   updateDoc,
-} from 'firebase/firestore';
-import { auth, db, googleProvider } from '../firebase/config';
-import { handleFirestoreError, OperationType } from '../firebase/errors';
+} from '../supabase/documents';
+import { handleDatabaseError, OperationType } from '../supabase/errors';
 import { PublicProfile, UserProfile } from '../types/models';
 import {
   clampStr,
-  isValidFirestoreId,
+  isValidRecordId,
   isValidUsername,
   normalizeUsernameInput,
   sanitizePhotoUrl,
-} from '../utils/firestoreSanitizers';
-import { isNativeApp } from '../utils/nativeApp';
+} from '../utils/dataSanitizers';
 
 const PROFILE_AVATARS = [
   'avatar:father',
@@ -41,9 +32,7 @@ function pickAvatarKey(name: string): string {
 }
 
 function toEpochMs(value: unknown): number {
-  if (value instanceof Timestamp) return value.toMillis();
-  if (typeof value === 'number' && Number.isFinite(value)) return value;
-  return Date.now();
+  return timestampMs(value) ?? Date.now();
 }
 
 export function mapUserProfile(uid: string, data: Record<string, unknown>): UserProfile {
@@ -74,117 +63,12 @@ function mapPublicProfile(uid: string, data: Record<string, unknown>): PublicPro
   };
 }
 
-export type GoogleSignInOutcome =
-  | { status: 'success'; user: User }
-  | { status: 'cancelled' }
-  | { status: 'error'; message: string };
-
-// Deduplicate concurrent ensureUserProfile calls triggered by signInWithPopup + onAuthStateChanged
 const inFlightProfileEnsures = new Map<string, Promise<UserProfile>>();
 
 export const authRepository = {
-  async signInWithGoogle(): Promise<GoogleSignInOutcome> {
-    let stage: 'native-google' | 'firebase-auth' | 'profile-sync' = isNativeApp()
-      ? 'native-google'
-      : 'firebase-auth';
-    try {
-      let user: User;
-      if (isNativeApp()) {
-        const nativeResult = await FirebaseAuthentication.signInWithGoogle();
-        const idToken = nativeResult.credential?.idToken;
-        if (!idToken) {
-          return {
-            status: 'error',
-            message:
-              'Google Sign-In did not return a token. Ensure com.vaulto.budget and the APK SHA-1 fingerprint are registered in Firebase Console.',
-          };
-        }
-        stage = 'firebase-auth';
-        const credential = GoogleAuthProvider.credential(idToken);
-        const result = await signInWithCredential(auth, credential);
-        user = result.user;
-      } else {
-        const result = await signInWithPopup(auth, googleProvider);
-        user = result.user;
-      }
-      stage = 'profile-sync';
-      await this.ensureUserProfile(user);
-      return { status: 'success', user };
-    } catch (error: unknown) {
-      const code =
-        typeof error === 'object' && error !== null && 'code' in error
-          ? String((error as { code?: unknown }).code)
-          : '';
-      const rawMessage =
-        error instanceof Error ? error.message : String(error ?? '');
-      const isReauthFailure = /Account reauth failed|\[16\]/i.test(rawMessage);
-      const isUserCancel =
-        !isReauthFailure &&
-        (code === 'auth/popup-closed-by-user' ||
-          code === 'auth/cancelled-popup-request' ||
-          code === 'SIGN_IN_CANCELED' ||
-          /Cancelled by user|activity is cancelled by the user|The user canceled the sign-in flow/i.test(
-            rawMessage
-          ) ||
-          (!isNativeApp() && /cancel(l)?ed/i.test(rawMessage)));
-      if (isUserCancel) {
-        return { status: 'cancelled' };
-      }
-      if (code === 'auth/popup-blocked') {
-        return {
-          status: 'error',
-          message: 'Pop-up was blocked by your browser. Please allow pop-ups and try again.',
-        };
-      }
-      if (code === 'auth/unauthorized-domain') {
-        return {
-          status: 'error',
-          message: 'This domain is not authorized for Google Sign-In in Firebase Console.',
-        };
-      }
-      if (
-        isNativeApp() &&
-        stage === 'native-google' &&
-        (code === 'CREDENTIAL_NOT_AVAILABLE' ||
-          isReauthFailure ||
-          /NoCredentialException|No credentials available|10:|DEVELOPER_ERROR|12500|28434|28444|Cannot find a matching credential|caller is not authorized|misconfigured/i.test(
-            rawMessage
-          ))
-      ) {
-        const detail = [code, rawMessage].filter(Boolean).join(': ').slice(0, 140);
-        return {
-          status: 'error',
-          message: `Android Google Sign-In needs Firebase setup: add package com.vaulto.budget with this APK's SHA-1 fingerprint and google-services.json. (${detail || 'config error'})`,
-        };
-      }
-      if (code === 'auth/network-request-failed') {
-        return {
-          status: 'error',
-          message: 'Could not reach Google/Firebase Auth servers. Please check your connection and try again.',
-        };
-      }
-      if (error instanceof Error && error.message.includes('verify your email')) {
-        return {
-          status: 'error',
-          message: error.message,
-        };
-      }
-      console.error(`Google Sign-In failed at ${stage}:`, error);
-      if (isNativeApp()) {
-        const detail = [code, rawMessage].filter(Boolean).join(': ').slice(0, 140);
-        return {
-          status: 'error',
-          message: `Sign-in failed (${stage})${detail ? `: ${detail}` : '. Please try again.'}`,
-        };
-      }
-      return {
-        status: 'error',
-        message: 'Sign-in failed. Please try again.',
-      };
-    }
-  },
+  signInWithGoogle: beginGoogleSignIn,
 
-  async ensureUserProfile(user: User): Promise<UserProfile> {
+  async ensureUserProfile(user: AuthUser): Promise<UserProfile> {
     const existingPromise = inFlightProfileEnsures.get(user.uid);
     if (existingPromise) {
       return existingPromise;
@@ -192,21 +76,24 @@ export const authRepository = {
 
     const promise = (async (): Promise<UserProfile> => {
       const path = `users/${user.uid}`;
-      const ref = doc(db, 'users', user.uid);
+      const ref = doc('users', user.uid);
       const displayName = clampStr(user.displayName || 'Family Member', 100) || 'Family Member';
       const email = clampStr(user.email || '', 200);
       const googlePhotoUrl = sanitizePhotoUrl(user.photoURL || '');
 
       try {
-        const snap = await getDoc(ref);
-        if (!snap.exists()) {
-          if (!user.emailVerified) {
-            throw new Error(
-              'Please verify your email address with Google before creating a Vaulto profile.'
-            );
+        await runTransaction(async (transaction) => {
+          const current = await transaction.get(ref);
+          if (current.exists()) {
+            if (user.emailVerified && email && current.data().email !== email) {
+              transaction.update(ref, { email });
+            }
+            return;
           }
-          const emoji = pickAvatarKey(displayName);
-          await setDoc(ref, {
+          if (!user.emailVerified) {
+            throw new Error('Please verify your email address with Google before creating a Valuto profile.');
+          }
+          transaction.set(ref, {
             uid: user.uid,
             name: displayName,
             username: '',
@@ -214,37 +101,19 @@ export const authRepository = {
             photoUrl: googlePhotoUrl,
             familyId: '',
             pendingFamilyId: '',
-            emoji,
+            emoji: pickAvatarKey(displayName),
             profileCompleted: false,
             createdAt: serverTimestamp(),
           });
-          return {
-            uid: user.uid,
-            name: displayName,
-            username: '',
-            email,
-            photoUrl: googlePhotoUrl,
-            familyId: '',
-            pendingFamilyId: '',
-            emoji,
-            profileCompleted: false,
-            createdAt: Date.now(),
-          };
-        }
-
-        const existing = mapUserProfile(user.uid, snap.data());
-        // Preserve custom name, username, avatar, photoUrl, and familyId across re-logins!
-        // Only sync email if Google email changed.
-        if (user.emailVerified && email && existing.email !== email) {
-          await updateDoc(ref, { email });
-          return { ...existing, email };
-        }
-        return existing;
+        });
+        const saved = await getDoc(ref);
+        if (!saved.exists()) throw new Error('Valuto could not load your profile. Please try again.');
+        return mapUserProfile(user.uid, saved.data());
       } catch (error) {
         if (error instanceof Error && error.message.includes('verify your email')) {
           throw error;
         }
-        handleFirestoreError(error, OperationType.WRITE, path);
+        handleDatabaseError(error, OperationType.WRITE, path);
       }
     })();
 
@@ -259,11 +128,11 @@ export const authRepository = {
   async getUserProfile(uid: string): Promise<UserProfile | null> {
     const path = `users/${uid}`;
     try {
-      const snap = await getDoc(doc(db, 'users', uid));
+      const snap = await getDoc(doc('users', uid));
       if (!snap.exists()) return null;
       return mapUserProfile(uid, snap.data());
     } catch (error) {
-      handleFirestoreError(error, OperationType.GET, path);
+      handleDatabaseError(error, OperationType.GET, path);
     }
   },
 
@@ -277,7 +146,7 @@ export const authRepository = {
     }
     const path = `usernames/${normalized}`;
     try {
-      const snap = await getDoc(doc(db, 'usernames', normalized));
+      const snap = await getDoc(doc('usernames', normalized));
       if (!snap.exists()) {
         return { valid: true, normalized, available: true };
       }
@@ -288,7 +157,7 @@ export const authRepository = {
         available: Boolean(currentUid && ownerUid === currentUid),
       };
     } catch (error) {
-      handleFirestoreError(error, OperationType.GET, path);
+      handleDatabaseError(error, OperationType.GET, path);
     }
   },
 
@@ -320,16 +189,16 @@ export const authRepository = {
     const safeEmoji = clampStr(input.emoji, 16) || 'avatar:father';
     const safePhoto = sanitizePhotoUrl(input.photoUrl);
 
-    const newUsernameRef = doc(db, 'usernames', cleanUsername);
+    const newUsernameRef = doc('usernames', cleanUsername);
     const oldUsernameRef =
       isValidUsername(prevUsername) && prevUsername !== cleanUsername
-        ? doc(db, 'usernames', prevUsername)
+        ? doc('usernames', prevUsername)
         : null;
-    const publicRef = doc(db, 'publicProfiles', input.uid);
-    const userRef = doc(db, 'users', input.uid);
+    const publicRef = doc('publicProfiles', input.uid);
+    const userRef = doc('users', input.uid);
 
     try {
-      await runTransaction(db, async (tx) => {
+      await runTransaction(async (tx) => {
         const newSnap = await tx.get(newUsernameRef);
         const oldSnap = oldUsernameRef ? await tx.get(oldUsernameRef) : null;
         const publicSnap = await tx.get(publicRef);
@@ -392,7 +261,7 @@ export const authRepository = {
       if (error instanceof Error && error.message === 'USERNAME_TAKEN') {
         throw new Error('That username is already taken. Please pick a different one.');
       }
-      handleFirestoreError(error, OperationType.WRITE, `users/${input.uid}`);
+      handleDatabaseError(error, OperationType.WRITE, `users/${input.uid}`);
     }
   },
 
@@ -400,7 +269,7 @@ export const authRepository = {
     uid: string,
     patch: { familyId?: string; pendingFamilyId?: string }
   ): Promise<void> {
-    if (!isValidFirestoreId(uid)) return;
+    if (!isValidRecordId(uid)) return;
     const payload: Record<string, string> = {};
     if (patch.familyId !== undefined) payload.familyId = patch.familyId;
     if (patch.pendingFamilyId !== undefined) payload.pendingFamilyId = patch.pendingFamilyId;
@@ -408,9 +277,9 @@ export const authRepository = {
 
     const path = `users/${uid}`;
     try {
-      await updateDoc(doc(db, 'users', uid), payload);
+      await updateDoc(doc('users', uid), payload);
     } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, path);
+      handleDatabaseError(error, OperationType.UPDATE, path);
     }
   },
 
@@ -421,12 +290,12 @@ export const authRepository = {
 
     if (isValidUsername(cleanUsername)) {
       try {
-        const unameSnap = await getDoc(doc(db, 'usernames', cleanUsername));
+        const unameSnap = await getDoc(doc('usernames', cleanUsername));
         if (unameSnap.exists()) {
           const unameData = unameSnap.data();
           const targetUid = typeof unameData.uid === 'string' ? unameData.uid : '';
-          if (isValidFirestoreId(targetUid)) {
-            const pubSnap = await getDoc(doc(db, 'publicProfiles', targetUid));
+          if (isValidRecordId(targetUid)) {
+            const pubSnap = await getDoc(doc('publicProfiles', targetUid));
             if (pubSnap.exists()) {
               return mapPublicProfile(targetUid, pubSnap.data());
             }
@@ -434,18 +303,18 @@ export const authRepository = {
           }
         }
       } catch (error) {
-        handleFirestoreError(error, OperationType.GET, `usernames/${cleanUsername}`);
+        handleDatabaseError(error, OperationType.GET, `usernames/${cleanUsername}`);
       }
     }
 
-    if (isValidFirestoreId(raw)) {
+    if (isValidRecordId(raw)) {
       try {
-        const pubSnap = await getDoc(doc(db, 'publicProfiles', raw));
+        const pubSnap = await getDoc(doc('publicProfiles', raw));
         if (pubSnap.exists()) {
           return mapPublicProfile(raw, pubSnap.data());
         }
       } catch (error) {
-        handleFirestoreError(error, OperationType.GET, `publicProfiles/${raw}`);
+        handleDatabaseError(error, OperationType.GET, `publicProfiles/${raw}`);
       }
     }
 
@@ -453,12 +322,12 @@ export const authRepository = {
   },
 
   async getPublicProfiles(uids: string[]): Promise<Record<string, PublicProfile>> {
-    const validUids = Array.from(new Set(uids.filter((u) => isValidFirestoreId(u)))).slice(0, 20);
+    const validUids = Array.from(new Set(uids.filter((u) => isValidRecordId(u)))).slice(0, 20);
     if (validUids.length === 0) return {};
 
     const results = await Promise.allSettled(
       validUids.map(async (uid) => {
-        const snap = await getDoc(doc(db, 'publicProfiles', uid));
+        const snap = await getDoc(doc('publicProfiles', uid));
         return snap.exists() ? mapPublicProfile(uid, snap.data()) : null;
       })
     );
@@ -476,20 +345,11 @@ export const authRepository = {
     const path = `users/${uid}`;
     const safeEmoji = clampStr(emoji, 16) || 'avatar:father';
     try {
-      await updateDoc(doc(db, 'users', uid), { emoji: safeEmoji });
+      await updateDoc(doc('users', uid), { emoji: safeEmoji });
     } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, path);
+      handleDatabaseError(error, OperationType.UPDATE, path);
     }
   },
 
-  async signOut(): Promise<void> {
-    if (isNativeApp()) {
-      try {
-        await FirebaseAuthentication.signOut();
-      } catch {
-        // ignore native sign-out error and still clear web auth state
-      }
-    }
-    await firebaseSignOut(auth);
-  },
+  signOut: endSession,
 };

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { sanitizePhotoUrl } from '../utils/firestoreSanitizers';
+import { sanitizePhotoUrl } from '../utils/dataSanitizers';
 
 export interface AvatarPreset {
   key: string;

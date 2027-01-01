@@ -111,7 +111,7 @@ export const PinLockOverlay: React.FC<PinLockOverlayProps> = ({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Vaulto PIN Lock"
+      aria-label="Valuto PIN Lock"
       className="bg-glass-mesh fixed inset-0 z-50 flex flex-col items-center justify-center px-5 py-8"
     >
       <div className="glass-panel flex w-full max-w-xs flex-col items-center rounded-[30px] p-6 text-center">
@@ -123,7 +123,7 @@ export const PinLockOverlay: React.FC<PinLockOverlayProps> = ({
         </div>
 
         <h1 className="mt-4 text-lg font-extrabold text-text-primary">
-          Vaulto Locked
+          Valuto Locked
         </h1>
         <p className="mt-0.5 text-xs text-text-secondary">
           {userName ? `Enter PIN to unlock ${userName}'s ledger` : 'Enter your 4-digit PIN'}

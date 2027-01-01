@@ -7,12 +7,11 @@ import {
   query,
   serverTimestamp,
   setDoc,
-  Timestamp,
+  timestampMs,
   Unsubscribe,
   updateDoc,
-} from 'firebase/firestore';
-import { db } from '../firebase/config';
-import { handleFirestoreError, OperationType } from '../firebase/errors';
+} from '../supabase/documents';
+import { handleDatabaseError, OperationType } from '../supabase/errors';
 import { assertValidAmount } from '../domain/money';
 import { MAX_TRIP_ITEMS } from '../domain/trips';
 import {
@@ -26,16 +25,14 @@ import { MAX_EXPENSE_AMOUNT } from '../utils/constants';
 import {
   clampInt,
   clampStr,
-  isValidFirestoreId,
+  isValidRecordId,
   sanitizeEpochMs,
-  sanitizeFirestoreId,
-} from '../utils/firestoreSanitizers';
+  sanitizeRecordId,
+} from '../utils/dataSanitizers';
 import { generateId } from '../utils/formatters';
 
 function toEpochMs(value: unknown): number {
-  if (value instanceof Timestamp) return value.toMillis();
-  if (typeof value === 'number' && Number.isFinite(value)) return value;
-  return Date.now();
+  return timestampMs(value) ?? Date.now();
 }
 
 function forwardSnapshotError(
@@ -45,7 +42,7 @@ function forwardSnapshotError(
   onError?: (err: Error) => void
 ): void {
   try {
-    handleFirestoreError(error, op, path);
+    handleDatabaseError(error, op, path);
   } catch (err) {
     if (onError && err instanceof Error) {
       onError(err);
@@ -91,7 +88,7 @@ function mapTripItem(raw: unknown): TripItem | null {
   const amount = typeof r.amount === 'number' ? r.amount : 0;
   if (!(amount > 0)) return null;
   return {
-    id: sanitizeFirestoreId(r.id, generateId()),
+    id: sanitizeRecordId(r.id, generateId()),
     title: clampStr(r.title, 40) || 'Expense',
     amount,
     categoryName: clampStr(r.categoryName, 30) || 'Other',
@@ -140,12 +137,12 @@ export const extrasRepository = {
     onData: (items: ExpenseTemplate[]) => void,
     onError?: (err: Error) => void
   ): Unsubscribe {
-    if (!isValidFirestoreId(uid)) {
+    if (!isValidRecordId(uid)) {
       onData([]);
       return () => {};
     }
     const path = `users/${uid}/templates`;
-    const q = query(collection(db, path), limit(50));
+    const q = query(collection(path), limit(50));
     return onSnapshot(
       q,
       (snap) => {
@@ -180,10 +177,10 @@ export const extrasRepository = {
       label: 'Template amount',
     });
     try {
-      await setDoc(doc(db, path), {
+      await setDoc(doc(path), {
         id,
         label,
-        categoryId: sanitizeFirestoreId(input.categoryId, 'other'),
+        categoryId: sanitizeRecordId(input.categoryId, 'other'),
         categoryName: clampStr(input.categoryName, 30) || 'Other',
         categoryEmoji: clampStr(input.categoryEmoji, 16) || 'icon:tag',
         amount: safeAmount,
@@ -192,17 +189,17 @@ export const extrasRepository = {
         createdAt: serverTimestamp(),
       });
     } catch (error) {
-      handleFirestoreError(error, OperationType.CREATE, path);
+      handleDatabaseError(error, OperationType.CREATE, path);
     }
   },
 
   async deleteTemplate(uid: string, templateId: string): Promise<void> {
-    if (!isValidFirestoreId(templateId)) return;
+    if (!isValidRecordId(templateId)) return;
     const path = `users/${uid}/templates/${templateId}`;
     try {
-      await deleteDoc(doc(db, path));
+      await deleteDoc(doc(path));
     } catch (error) {
-      handleFirestoreError(error, OperationType.DELETE, path);
+      handleDatabaseError(error, OperationType.DELETE, path);
     }
   },
 
@@ -213,12 +210,12 @@ export const extrasRepository = {
     onData: (items: TripBudget[]) => void,
     onError?: (err: Error) => void
   ): Unsubscribe {
-    if (!isValidFirestoreId(uid)) {
+    if (!isValidRecordId(uid)) {
       onData([]);
       return () => {};
     }
     const path = `users/${uid}/trips`;
-    const q = query(collection(db, path), limit(50));
+    const q = query(collection(path), limit(50));
     return onSnapshot(
       q,
       (snap) => {
@@ -253,7 +250,7 @@ export const extrasRepository = {
       label: 'Trip budget',
     });
     try {
-      await setDoc(doc(db, path), {
+      await setDoc(doc(path), {
         id,
         title,
         budget: safeBudget,
@@ -266,7 +263,7 @@ export const extrasRepository = {
         createdAt: serverTimestamp(),
       });
     } catch (error) {
-      handleFirestoreError(error, OperationType.CREATE, path);
+      handleDatabaseError(error, OperationType.CREATE, path);
     }
   },
 
@@ -283,7 +280,7 @@ export const extrasRepository = {
       note: string;
     }
   ): Promise<void> {
-    if (!isValidFirestoreId(tripId)) return;
+    if (!isValidRecordId(tripId)) return;
     const path = `users/${uid}/trips/${tripId}`;
     const title = clampStr(input.title, 40);
     if (!title) throw new Error('Enter a trip or event name.');
@@ -293,7 +290,7 @@ export const extrasRepository = {
       label: 'Trip budget',
     });
     try {
-      await updateDoc(doc(db, path), {
+      await updateDoc(doc(path), {
         title,
         budget: safeBudget,
         startDate: normalizeDateStr(input.startDate),
@@ -303,7 +300,7 @@ export const extrasRepository = {
         note: clampStr(input.note, 100),
       });
     } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, path);
+      handleDatabaseError(error, OperationType.UPDATE, path);
     }
   },
 
@@ -312,10 +309,10 @@ export const extrasRepository = {
     tripId: string,
     items: readonly TripItem[]
   ): Promise<void> {
-    if (!isValidFirestoreId(tripId)) return;
+    if (!isValidRecordId(tripId)) return;
     const path = `users/${uid}/trips/${tripId}`;
     const safeItems = items.slice(0, MAX_TRIP_ITEMS).map((item) => ({
-      id: sanitizeFirestoreId(item.id, generateId()),
+      id: sanitizeRecordId(item.id, generateId()),
       title: clampStr(item.title, 40) || 'Expense',
       amount: assertValidAmount(item.amount, {
         min: 0.01,
@@ -326,19 +323,19 @@ export const extrasRepository = {
       date: sanitizeEpochMs(item.date),
     }));
     try {
-      await updateDoc(doc(db, path), { items: safeItems });
+      await updateDoc(doc(path), { items: safeItems });
     } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, path);
+      handleDatabaseError(error, OperationType.UPDATE, path);
     }
   },
 
   async deleteTrip(uid: string, tripId: string): Promise<void> {
-    if (!isValidFirestoreId(tripId)) return;
+    if (!isValidRecordId(tripId)) return;
     const path = `users/${uid}/trips/${tripId}`;
     try {
-      await deleteDoc(doc(db, path));
+      await deleteDoc(doc(path));
     } catch (error) {
-      handleFirestoreError(error, OperationType.DELETE, path);
+      handleDatabaseError(error, OperationType.DELETE, path);
     }
   },
 
@@ -349,12 +346,12 @@ export const extrasRepository = {
     onData: (items: WarrantyItem[]) => void,
     onError?: (err: Error) => void
   ): Unsubscribe {
-    if (!isValidFirestoreId(uid)) {
+    if (!isValidRecordId(uid)) {
       onData([]);
       return () => {};
     }
     const path = `users/${uid}/receipts`;
-    const q = query(collection(db, path), limit(100));
+    const q = query(collection(path), limit(100));
     return onSnapshot(
       q,
       (snap) => {
@@ -381,7 +378,7 @@ export const extrasRepository = {
       hasLocalPhoto: boolean;
     }
   ): Promise<string> {
-    const id = input.id && isValidFirestoreId(input.id) ? input.id : generateId();
+    const id = input.id && isValidRecordId(input.id) ? input.id : generateId();
     const path = `users/${uid}/receipts/${id}`;
     const title = clampStr(input.title, 40);
     if (!title) throw new Error('Enter an item or receipt title.');
@@ -393,7 +390,7 @@ export const extrasRepository = {
       label: 'Purchase amount',
     });
     try {
-      await setDoc(doc(db, path), {
+      await setDoc(doc(path), {
         id,
         title,
         merchant: clampStr(input.merchant, 40),
@@ -407,7 +404,7 @@ export const extrasRepository = {
       });
       return id;
     } catch (error) {
-      handleFirestoreError(error, OperationType.CREATE, path);
+      handleDatabaseError(error, OperationType.CREATE, path);
     }
   },
 
@@ -425,7 +422,7 @@ export const extrasRepository = {
       hasLocalPhoto: boolean;
     }
   ): Promise<void> {
-    if (!isValidFirestoreId(receiptId)) return;
+    if (!isValidRecordId(receiptId)) return;
     const path = `users/${uid}/receipts/${receiptId}`;
     const title = clampStr(input.title, 40);
     if (!title) throw new Error('Enter an item or receipt title.');
@@ -437,7 +434,7 @@ export const extrasRepository = {
       label: 'Purchase amount',
     });
     try {
-      await updateDoc(doc(db, path), {
+      await updateDoc(doc(path), {
         title,
         merchant: clampStr(input.merchant, 40),
         amount: safeAmount,
@@ -448,17 +445,17 @@ export const extrasRepository = {
         hasLocalPhoto: Boolean(input.hasLocalPhoto),
       });
     } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, path);
+      handleDatabaseError(error, OperationType.UPDATE, path);
     }
   },
 
   async deleteReceipt(uid: string, receiptId: string): Promise<void> {
-    if (!isValidFirestoreId(receiptId)) return;
+    if (!isValidRecordId(receiptId)) return;
     const path = `users/${uid}/receipts/${receiptId}`;
     try {
-      await deleteDoc(doc(db, path));
+      await deleteDoc(doc(path));
     } catch (error) {
-      handleFirestoreError(error, OperationType.DELETE, path);
+      handleDatabaseError(error, OperationType.DELETE, path);
     }
   },
 };

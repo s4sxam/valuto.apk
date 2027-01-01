@@ -7,13 +7,12 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { onAuthStateChanged, User } from 'firebase/auth';
+import { watchAuth, type AuthUser } from '../supabase/auth';
 import { authRepository, GoogleSignInOutcome } from '../data/authRepository';
 import { budgetRepository, RequestJoinOutcome } from '../data/budgetRepository';
 import { financeRepository } from '../data/financeRepository';
 import { extrasRepository } from '../data/extrasRepository';
 import { plannerRepository } from '../data/plannerRepository';
-import { auth } from '../firebase/config';
 import { useTheme } from '../hooks/useTheme';
 import {
   Category,
@@ -51,10 +50,10 @@ import { buildReminderPaidTogglePatch } from '../domain/recurrence';
 import { MAX_TRIP_ITEMS } from '../domain/trips';
 import { applyVaultTransaction } from '../domain/vaults';
 import {
-  formatFirestoreActionError,
+  formatDatabaseActionError,
   normalizeMemberProfile,
   sanitizeEpochMs,
-} from '../utils/firestoreSanitizers';
+} from '../utils/dataSanitizers';
 import { generateId, getDaysInMonth, isCurrentRealMonth } from '../utils/formatters';
 import { deleteReceiptPhotoLocal } from '../utils/receiptStorage';
 
@@ -67,13 +66,14 @@ export interface ToastMessage {
 }
 
 interface VaultoContextValue {
-  firebaseUser: User | null;
+  authUser: AuthUser | null;
   profile: UserProfile | null;
   family: FamilyGroup | null;
   isFamilyAdmin: boolean;
   joinRequests: FamilyJoinRequest[];
   memberPublicProfiles: Record<string, PublicProfile>;
   authLoading: boolean;
+  authError: string | null;
   familyLoading: boolean;
   familySkipped: boolean;
   activeSpace: SpaceType;
@@ -389,8 +389,11 @@ export const VaultoProvider: React.FC<{ children: React.ReactNode }> = ({
   const { darkMode, toggleDarkMode } = useTheme();
   const now = new Date();
   const [authLoading, setAuthLoading] = useState(true);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const authAttempt = useRef(0);
+  const invalidateAuthAttempt = useCallback(() => { authAttempt.current += 1; }, []);
   const [familyLoading, setFamilyLoading] = useState(true);
-  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [family, setFamily] = useState<FamilyGroup | null>(null);
   const [joinRequests, setJoinRequests] = useState<FamilyJoinRequest[]>([]);
@@ -428,7 +431,7 @@ export const VaultoProvider: React.FC<{ children: React.ReactNode }> = ({
   >(null);
 
   const togglePrivacyMode = useCallback(() => {
-    const uidKey = firebaseUser?.uid;
+    const uidKey = authUser?.uid;
     setPrivacyMode((prev) => {
       const next = !prev;
       if (uidKey) {
@@ -440,7 +443,7 @@ export const VaultoProvider: React.FC<{ children: React.ReactNode }> = ({
       }
       return next;
     });
-  }, [firebaseUser?.uid]);
+  }, [authUser?.uid]);
 
   useEffect(() => {
     if (typeof document !== 'undefined') {
@@ -452,7 +455,7 @@ export const VaultoProvider: React.FC<{ children: React.ReactNode }> = ({
   const [rolloverAmount, setRolloverAmount] = useState<number>(0);
 
   const toggleRollover = useCallback(() => {
-    const uidKey = firebaseUser?.uid;
+    const uidKey = authUser?.uid;
     setRolloverEnabled((prev) => {
       const next = !prev;
       if (uidKey) {
@@ -464,13 +467,13 @@ export const VaultoProvider: React.FC<{ children: React.ReactNode }> = ({
       }
       return next;
     });
-  }, [firebaseUser?.uid]);
+  }, [authUser?.uid]);
 
   const updateAlertRules = useCallback(
     (next: SpendingAlertRules) => {
       const clean = sanitizeAlertRules(next);
       setAlertRules(clean);
-      const uidKey = firebaseUser?.uid;
+      const uidKey = authUser?.uid;
       if (uidKey) {
         try {
           window.localStorage.setItem(`vaulto_alerts_${uidKey}`, JSON.stringify(clean));
@@ -479,7 +482,7 @@ export const VaultoProvider: React.FC<{ children: React.ReactNode }> = ({
         }
       }
     },
-    [firebaseUser?.uid]
+    [authUser?.uid]
   );
 
   const [toast, setToast] = useState<ToastMessage | null>(null);
@@ -529,7 +532,7 @@ export const VaultoProvider: React.FC<{ children: React.ReactNode }> = ({
       if (nowMs - lastSyncToastAt.current < 5000) return;
       lastSyncToastAt.current = nowMs;
       showToast(
-        formatFirestoreActionError(
+        formatDatabaseActionError(
           err,
           'Sync paused. Check your connection or permissions.'
         ),
@@ -539,13 +542,33 @@ export const VaultoProvider: React.FC<{ children: React.ReactNode }> = ({
     [showToast]
   );
 
-  // Auth readiness gate
+  const loadAuthenticatedProfile = useCallback(async (user: AuthUser) => {
+    const attempt = ++authAttempt.current;
+    setAuthError(null);
+    setAuthLoading(true);
+    try {
+      const ensured = await authRepository.ensureUserProfile(user);
+      if (attempt !== authAttempt.current) return;
+      setFamilyLoading(true);
+      setProfile(ensured);
+    } catch (error) {
+      if (attempt !== authAttempt.current) return;
+      setProfile(null);
+      setFamilyLoading(false);
+      const unverified = error instanceof Error && error.message.includes('verify your email');
+      setAuthError(unverified ? error.message : 'Valuto could not load your profile. Check your connection and try again.');
+    } finally {
+      if (attempt === authAttempt.current) setAuthLoading(false);
+    }
+  }, []);
+
+  // Bootstrap the private profile before starting account subscriptions.
   useEffect(() => {
-    let active = true;
-    const unsubscribe = onAuthStateChanged(auth, async (user) => {
-      if (!active) return;
+    const unsubscribe = watchAuth((user) => {
       if (!user) {
-        setFirebaseUser(null);
+        invalidateAuthAttempt();
+        setAuthError(null);
+        setAuthUser(null);
         setProfile(null);
         setFamily(null);
         setJoinRequests([]);
@@ -570,35 +593,18 @@ export const VaultoProvider: React.FC<{ children: React.ReactNode }> = ({
         return;
       }
 
-      setAuthLoading(true);
-      setFamilyLoading(true);
-      setFirebaseUser(user);
-      try {
-        const ensured = await authRepository.ensureUserProfile(user);
-        if (!active) return;
-        setProfile(ensured);
-      } catch (err) {
-        console.error('Failed to load user profile:', err);
-        if (active) {
-          setProfile(null);
-          setFamilyLoading(false);
-          showToast(
-            formatFirestoreActionError(err, 'Failed to load user profile.'),
-            'warning'
-          );
-        }
-      } finally {
-        if (active) setAuthLoading(false);
-      }
-    });
+      setAuthUser(user);
+      setProfile(null);
+      void loadAuthenticatedProfile(user);
+    }, setAuthError);
 
     return () => {
-      active = false;
+      invalidateAuthAttempt();
       unsubscribe();
     };
-  }, [showToast]);
+  }, [invalidateAuthAttempt, loadAuthenticatedProfile]);
 
-  const uid = firebaseUser?.uid ?? null;
+  const uid = profile ? authUser?.uid ?? null : null;
 
   // Load account-scoped UI preferences strictly isolated by uid (never leak across accounts)
   useEffect(() => {
@@ -1048,9 +1054,14 @@ export const VaultoProvider: React.FC<{ children: React.ReactNode }> = ({
     setYearState(y);
   }, []);
 
-  const signInWithGoogle = useCallback(async () => {
+  const signInWithGoogle = useCallback(async (): Promise<GoogleSignInOutcome> => {
+    setAuthError(null);
+    if (authUser && !profile && authUser.emailVerified) {
+      await loadAuthenticatedProfile(authUser);
+      return { status: 'success' };
+    }
     return authRepository.signInWithGoogle();
-  }, []);
+  }, [authUser, profile, loadAuthenticatedProfile]);
 
   const signOut = useCallback(async () => {
     if (toastTimer.current) {
@@ -1127,7 +1138,7 @@ export const VaultoProvider: React.FC<{ children: React.ReactNode }> = ({
     async (name: string, budget: number) => {
       if (!uid) return null;
       const created = await budgetRepository.createFamily(uid, name, budget, {
-        name: profile?.name || firebaseUser?.displayName || 'Member',
+        name: profile?.name || authUser?.displayName || 'Member',
         username: profile?.username,
         emoji: profile?.emoji || 'avatar:family',
       });
@@ -1139,7 +1150,7 @@ export const VaultoProvider: React.FC<{ children: React.ReactNode }> = ({
       setActiveSpace(SpaceType.FAMILY);
       return created;
     },
-    [uid, profile, firebaseUser]
+    [uid, profile, authUser]
   );
 
   const requestJoinFamily = useCallback(
@@ -1148,7 +1159,7 @@ export const VaultoProvider: React.FC<{ children: React.ReactNode }> = ({
       const outcome = await budgetRepository.requestJoinFamily({
         uid,
         familyId: code,
-        name: profile?.name || firebaseUser?.displayName || 'Member',
+        name: profile?.name || authUser?.displayName || 'Member',
         username: profile?.username || '',
         emoji: profile?.emoji || 'avatar:family',
         photoUrl: profile?.photoUrl || '',
@@ -1170,7 +1181,7 @@ export const VaultoProvider: React.FC<{ children: React.ReactNode }> = ({
       }
       return outcome;
     },
-    [uid, profile, firebaseUser]
+    [uid, profile, authUser]
   );
 
   const cancelJoinRequest = useCallback(
@@ -1210,7 +1221,7 @@ export const VaultoProvider: React.FC<{ children: React.ReactNode }> = ({
       if (!target) {
         return {
           ok: false,
-          message: 'No Vaulto user found with that username or User ID.',
+          message: 'No Valuto user found with that username or User ID.',
         };
       }
       const status = await budgetRepository.addMemberDirectly(activeFamilyId, target);
@@ -1342,7 +1353,7 @@ export const VaultoProvider: React.FC<{ children: React.ReactNode }> = ({
         spaceType: activeSpace,
         familyId: activeSpace === SpaceType.FAMILY ? activeFamilyId : '',
         userId: uid,
-        userName: profile?.name || firebaseUser?.displayName || 'Member',
+        userName: profile?.name || authUser?.displayName || 'Member',
         userEmoji: profile?.emoji || 'avatar:family',
         categoryId: category.id,
         categoryName: category.name,
@@ -1355,7 +1366,7 @@ export const VaultoProvider: React.FC<{ children: React.ReactNode }> = ({
         paymentMethod,
       });
     },
-    [uid, activeFamilyId, activeSpace, profile, firebaseUser, month, year]
+    [uid, activeFamilyId, activeSpace, profile, authUser, month, year]
   );
 
   const addSplitExpensesBatch = useCallback(
@@ -1379,7 +1390,7 @@ export const VaultoProvider: React.FC<{ children: React.ReactNode }> = ({
       const d = safeSpentAt ? new Date(safeSpentAt) : null;
       const targetMonth = d ? d.getMonth() + 1 : month;
       const targetYear = d ? d.getFullYear() : year;
-      const userName = profile?.name || firebaseUser?.displayName || 'Member';
+      const userName = profile?.name || authUser?.displayName || 'Member';
       const userEmoji = profile?.emoji || 'avatar:family';
 
       await budgetRepository.addExpensesBatch(
@@ -1401,7 +1412,7 @@ export const VaultoProvider: React.FC<{ children: React.ReactNode }> = ({
         }))
       );
     },
-    [uid, activeFamilyId, activeSpace, profile, firebaseUser, month, year]
+    [uid, activeFamilyId, activeSpace, profile, authUser, month, year]
   );
 
   const updateExpense = useCallback(
@@ -1461,7 +1472,7 @@ export const VaultoProvider: React.FC<{ children: React.ReactNode }> = ({
               .then(() => showToast('Expense restored'))
               .catch((err) =>
                 showToast(
-                  formatFirestoreActionError(err, 'Could not restore expense.'),
+                  formatDatabaseActionError(err, 'Could not restore expense.'),
                   'warning'
                 )
               );
@@ -1576,7 +1587,7 @@ export const VaultoProvider: React.FC<{ children: React.ReactNode }> = ({
             spaceType: activeSpace,
             familyId: activeSpace === SpaceType.FAMILY ? activeFamilyId : '',
             userId: uid,
-            userName: profile?.name || firebaseUser?.displayName || 'Member',
+            userName: profile?.name || authUser?.displayName || 'Member',
             userEmoji: profile?.emoji || 'avatar:family',
             categoryId: matchedCat?.id || 'bills',
             categoryName: reminder.categoryName,
@@ -1594,7 +1605,7 @@ export const VaultoProvider: React.FC<{ children: React.ReactNode }> = ({
         reminderBusyRef.current.delete(reminder.id);
       }
     },
-    [uid, categories, activeSpace, activeFamilyId, profile, firebaseUser, showToast]
+    [uid, categories, activeSpace, activeFamilyId, profile, authUser, showToast]
   );
 
   const deleteReminder = useCallback(
@@ -1711,7 +1722,7 @@ export const VaultoProvider: React.FC<{ children: React.ReactNode }> = ({
             spaceType: activeSpace,
             familyId: activeSpace === SpaceType.FAMILY ? activeFamilyId : '',
             userId: uid,
-            userName: profile?.name || firebaseUser?.displayName || 'Member',
+            userName: profile?.name || authUser?.displayName || 'Member',
             userEmoji: profile?.emoji || 'avatar:family',
             categoryId: matchedCat?.id || 'shopping',
             categoryName: plan.categoryName,
@@ -1729,7 +1740,7 @@ export const VaultoProvider: React.FC<{ children: React.ReactNode }> = ({
         planBusyRef.current.delete(plan.id);
       }
     },
-    [uid, categories, activeSpace, activeFamilyId, profile, firebaseUser, month, year, showToast]
+    [uid, categories, activeSpace, activeFamilyId, profile, authUser, month, year, showToast]
   );
 
   const deletePlan = useCallback(
@@ -1839,7 +1850,7 @@ export const VaultoProvider: React.FC<{ children: React.ReactNode }> = ({
               spaceType: vault.spaceType,
               familyId: vault.spaceType === SpaceType.FAMILY ? activeFamilyId : '',
               userId: uid,
-              userName: profile?.name || firebaseUser?.displayName || 'Member',
+              userName: profile?.name || authUser?.displayName || 'Member',
               userEmoji: profile?.emoji || 'avatar:family',
               categoryId: matchedCat?.id || 'other',
               categoryName: matchedCat?.name || 'Other',
@@ -1869,7 +1880,7 @@ export const VaultoProvider: React.FC<{ children: React.ReactNode }> = ({
       activeFamilyId,
       categories,
       profile,
-      firebaseUser,
+      authUser,
       month,
       year,
       showToast,
@@ -2042,7 +2053,7 @@ export const VaultoProvider: React.FC<{ children: React.ReactNode }> = ({
       category: 'SAVINGS_VAULTS' as const,
       title: 'Savings Vaults Total',
       amount: totalVaulted,
-      institution: 'Vaulto Buckets',
+      institution: 'Valuto Buckets',
       note: `Synced from ${vaults.length} ${vaults.length === 1 ? 'vault' : 'vaults'}`,
     };
     if (existing) {
@@ -2228,13 +2239,14 @@ export const VaultoProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const value = useMemo<VaultoContextValue>(
     () => ({
-      firebaseUser,
+      authUser,
       profile,
       family,
       isFamilyAdmin,
       joinRequests,
       memberPublicProfiles,
       authLoading,
+      authError,
       familyLoading,
       familySkipped,
       activeSpace,
@@ -2343,13 +2355,14 @@ export const VaultoProvider: React.FC<{ children: React.ReactNode }> = ({
       deleteReceipt,
     }),
     [
-      firebaseUser,
+      authUser,
       profile,
       family,
       isFamilyAdmin,
       joinRequests,
       memberPublicProfiles,
       authLoading,
+      authError,
       familyLoading,
       familySkipped,
       activeSpace,

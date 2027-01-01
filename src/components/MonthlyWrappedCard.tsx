@@ -59,7 +59,7 @@ export const MonthlyWrappedCard: React.FC<MonthlyWrappedCardProps> = ({
   monthLabel,
   spaceLabel,
 }) => {
-  const { activeSpace, family, firebaseUser } = useVaulto();
+  const { activeSpace, family, authUser } = useVaulto();
   const [mode, setMode] = useState<WrappedMode>('monthly');
   const [slide, setSlide] = useState(0);
   const [direction, setDirection] = useState<'next' | 'prev'>('next');
@@ -74,8 +74,8 @@ export const MonthlyWrappedCard: React.FC<MonthlyWrappedCardProps> = ({
   const [yearError, setYearError] = useState<string | null>(null);
 
   const ownerOrFamilyId =
-    activeSpace === SpaceType.FAMILY ? family?.id : firebaseUser?.uid;
-  const uid = firebaseUser?.uid;
+    activeSpace === SpaceType.FAMILY ? family?.id : authUser?.uid;
+  const uid = authUser?.uid;
 
   useEffect(() => {
     if (mode !== 'yearly' || !ownerOrFamilyId || !uid) return;

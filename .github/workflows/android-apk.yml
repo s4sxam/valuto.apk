@@ -12,6 +12,9 @@ on:
       - 'vite.config.ts'
       - 'tsconfig*.json'
       - 'package.json'
+      - 'package-lock.json'
+      - 'scripts/configure-android.mjs'
+      - 'supabase/project.json'
       - '.github/workflows/android-apk.yml'
 
 permissions:
@@ -94,75 +97,10 @@ jobs:
           npx cap sync android
           test -f android/app/src/main/assets/public/index.html
 
-      - name: Configure native Google Auth, Firebase resources & Vaulto launcher icons
-        env:
-          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+      - name: Configure the Valuto OAuth callback and launcher icons
         run: |
-          # 1. Enable Google Sign-In dependencies in @capacitor-firebase/authentication
-          if ! grep -q 'rgcfaIncludeGoogle' android/variables.gradle; then
-            sed -i '/^ext {/a\    rgcfaIncludeGoogle = true' android/variables.gradle
-          else
-            sed -i 's/rgcfaIncludeGoogle = .*/rgcfaIncludeGoogle = true/' android/variables.gradle
-          fi
-
-          # 2. Provide google-services.json from secret, or generate fallback Firebase XML resources
-          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
-            echo "Writing android/app/google-services.json from GOOGLE_SERVICES_JSON secret"
-            printf '%s' "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
-            python3 - <<'PY'
-          import json
-          from xml.sax.saxutils import escape
-
-          with open('android/app/google-services.json', 'r', encoding='utf-8') as f:
-              gs = json.load(f)
-          has_web_client = any(
-              c.get('client_type') == 3
-              for client in gs.get('client', [])
-              for c in client.get('oauth_client', [])
-          )
-          if not has_web_client:
-              with open('firebase-applet-config.json', 'r', encoding='utf-8') as f:
-                  cfg = json.load(f)
-              web_id = cfg.get('oAuthClientId', '')
-              if web_id:
-                  print('WARNING: google-services.json lacks a client_type=3 web OAuth client; injecting default_web_client_id fallback.')
-                  with open('android/app/src/main/res/values/firebase_web_client.xml', 'w', encoding='utf-8') as out:
-                      out.write(
-                          '<?xml version="1.0" encoding="utf-8"?>\n'
-                          '<resources>\n'
-                          f'    <string name="default_web_client_id" translatable="false">{escape(str(web_id))}</string>\n'
-                          '</resources>\n'
-                      )
-          PY
-          elif [ ! -f android/app/google-services.json ]; then
-            echo "::warning::GOOGLE_SERVICES_JSON secret is not set. Native Android Google Sign-In requires com.vaulto.budget + SHA-1 registered in Firebase Console."
-            echo "Generating fallback android/app/src/main/res/values/firebase_config.xml from firebase-applet-config.json"
-            python3 - <<'PY'
-          import json
-          from xml.sax.saxutils import escape
-
-          with open('firebase-applet-config.json', 'r', encoding='utf-8') as f:
-              cfg = json.load(f)
-
-          entries = [
-              ('default_web_client_id', cfg.get('oAuthClientId', '')),
-              ('google_api_key', cfg.get('apiKey', '')),
-              ('google_app_id', cfg.get('appId', '')),
-              ('project_id', cfg.get('projectId', '')),
-              ('gcm_defaultSenderId', cfg.get('messagingSenderId', '')),
-              ('google_storage_bucket', cfg.get('storageBucket', '')),
-          ]
-          lines = ['<?xml version="1.0" encoding="utf-8"?>', '<resources>']
-          for name, val in entries:
-              if val:
-                  lines.append(f'    <string name="{name}" translatable="false">{escape(str(val))}</string>')
-          lines.append('</resources>')
-          with open('android/app/src/main/res/values/firebase_config.xml', 'w', encoding='utf-8') as out:
-              out.write('\n'.join(lines) + '\n')
-          PY
-          fi
-
-          # 3. Replace default Capacitor launcher icons and splash screens with Vaulto's real logo
+          node scripts/configure-android.mjs
+          # Replace default Capacitor launcher icons and splash screens with Valuto's real logo
           python3 -c "import PIL" 2>/dev/null || python3 -m pip install -q pillow
           python3 - <<'PY'
           import glob, os
@@ -229,7 +167,7 @@ jobs:
               resized = logo.resize((mark, mark), Image.Resampling.LANCZOS)
               splash.paste(resized, ((w - mark) // 2, (h - mark) // 2), resized)
               splash.save(splash_path, 'PNG')
-          print('Generated Vaulto launcher icons and splash screens successfully.')
+          print('Generated Valuto launcher icons and splash screens successfully.')
           PY
 
       - name: Restore fixed debug keystore (if configured)
@@ -269,13 +207,13 @@ jobs:
         run: |
           test -f android/app/build/outputs/apk/debug/app-debug.apk
           mkdir -p apk-output
-          cp android/app/build/outputs/apk/debug/app-debug.apk apk-output/Vaulto-debug.apk
-          ls -lh apk-output/Vaulto-debug.apk
+          cp android/app/build/outputs/apk/debug/app-debug.apk apk-output/Valuto-debug.apk
+          ls -lh apk-output/Valuto-debug.apk
 
-      - name: Upload Vaulto Android APK
+      - name: Upload Valuto Android APK
         uses: actions/upload-artifact@v4
         with:
-          name: Vaulto-Android-APK
-          path: apk-output/Vaulto-debug.apk
+          name: Valuto-Android-APK
+          path: apk-output/Valuto-debug.apk
           if-no-files-found: error
           retention-days: 30

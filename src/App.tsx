@@ -85,7 +85,7 @@ const ScreenFallback: React.FC = () => <ScreenSkeletonFallback />;
 
 const VaultoRouter: React.FC = () => {
   const {
-    firebaseUser,
+    authUser,
     profile,
     family,
     reminders,
@@ -160,7 +160,7 @@ const VaultoRouter: React.FC = () => {
   // Sync authoritative auth/onboarding state -> route (respecting valid deep-link hashes)
   useEffect(() => {
     if (authLoading || familyLoading) return;
-    if (!firebaseUser || !profile) {
+    if (!authUser || !profile) {
       setRoute('login');
       return;
     }
@@ -181,7 +181,7 @@ const VaultoRouter: React.FC = () => {
     setRoute((prev) =>
       prev === 'login' || prev === 'profile_setup' ? 'family_setup' : prev
     );
-  }, [authLoading, familyLoading, firebaseUser, profile, family, familySkipped]);
+  }, [authLoading, familyLoading, authUser, profile, family, familySkipped]);
 
   // Push route changes into location hash for Back/Forward navigation
   useEffect(() => {
@@ -195,7 +195,7 @@ const VaultoRouter: React.FC = () => {
   // Listen to browser Back/Forward hash changes safely within authorized routes
   useEffect(() => {
     const onHashChange = () => {
-      if (!firebaseUser || !profile?.profileCompleted) return;
+      if (!authUser || !profile?.profileCompleted) return;
       const target = readInitialHashRoute();
       if (target && AUTH_SCOPED_APP_ROUTES.has(target)) {
         setRoute(target);
@@ -203,7 +203,7 @@ const VaultoRouter: React.FC = () => {
     };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
-  }, [firebaseUser, profile?.profileCompleted]);
+  }, [authUser, profile?.profileCompleted]);
 
   const navigate = useCallback(
     (target: AppRoute) => {
@@ -275,7 +275,7 @@ const VaultoRouter: React.FC = () => {
   // Global keyboard shortcuts (desktop productivity)
   useEffect(() => {
     const canUseShortcuts = Boolean(
-      firebaseUser && profile?.profileCompleted && !pinLocked
+      authUser && profile?.profileCompleted && !pinLocked
     );
     if (!canUseShortcuts) return;
 
@@ -326,7 +326,7 @@ const VaultoRouter: React.FC = () => {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
-    firebaseUser,
+    authUser,
     profile?.profileCompleted,
     pinLocked,
     showCommandPalette,
@@ -341,7 +341,7 @@ const VaultoRouter: React.FC = () => {
     togglePrivacyMode,
   ]);
 
-  if (authLoading || (firebaseUser && familyLoading)) {
+  if (authLoading || (authUser && familyLoading)) {
     const phase = authLoading ? 'auth' : familyLoading ? 'family' : 'boot';
     return <VaultoSplashLoader phase={phase} />;
   }
@@ -522,7 +522,7 @@ const VaultoRouter: React.FC = () => {
       )}
 
       <GlassToast toast={toast} onDismiss={dismissToast} />
-      {showCommandPalette && firebaseUser && profile?.profileCompleted && !pinLocked && (
+      {showCommandPalette && authUser && profile?.profileCompleted && !pinLocked && (
         <CommandPaletteModal
           onClose={() => setShowCommandPalette(false)}
           onNavigate={navigate}
@@ -539,7 +539,7 @@ const VaultoRouter: React.FC = () => {
       {showShortcuts && !pinLocked && (
         <KeyboardShortcutsModal onClose={() => setShowShortcuts(false)} />
       )}
-      {pinLocked && firebaseUser && profile?.profileCompleted && (
+      {pinLocked && authUser && profile?.profileCompleted && (
         <PinLockOverlay
           userName={profile?.name}
           onUnlock={() => setPinLocked(false)}

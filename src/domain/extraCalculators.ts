@@ -1,5 +1,5 @@
 /**
- * Pure financial calculators for Vaulto's extended tool suite:
+ * Pure financial calculators for Valuto's extended tool suite:
  * Subscription Audit, Rent vs. Buy, CTC to In-Hand Salary (FY 2025-26),
  * Retirement / FIRE Runway, and Credit Card Fee & Cashback Check.
  */

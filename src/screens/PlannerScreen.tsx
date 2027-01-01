@@ -34,7 +34,7 @@ import {
   ReminderFrequency,
 } from '../types/models';
 import { sumAmounts } from '../domain/money';
-import { formatFirestoreActionError } from '../utils/firestoreSanitizers';
+import { formatDatabaseActionError } from '../utils/dataSanitizers';
 import { formatRupees, sanitizeNumericInput } from '../utils/formatters';
 import {
   getReminderMonthlyEquivalent,
@@ -242,7 +242,7 @@ export const PlannerScreen: React.FC = () => {
       }
       resetReminderForm();
     } catch (err) {
-      showToast(formatFirestoreActionError(err, 'Could not save reminder.'), 'warning');
+      showToast(formatDatabaseActionError(err, 'Could not save reminder.'), 'warning');
     } finally {
       setSaving(false);
     }
@@ -274,7 +274,7 @@ export const PlannerScreen: React.FC = () => {
       }
       resetPlanForm();
     } catch (err) {
-      showToast(formatFirestoreActionError(err, 'Could not save plan.'), 'warning');
+      showToast(formatDatabaseActionError(err, 'Could not save plan.'), 'warning');
     } finally {
       setSaving(false);
     }
@@ -285,7 +285,7 @@ export const PlannerScreen: React.FC = () => {
     try {
       await fn();
     } catch (err) {
-      showToast(formatFirestoreActionError(err, 'Action failed. Please try again.'), 'warning');
+      showToast(formatDatabaseActionError(err, 'Action failed. Please try again.'), 'warning');
     } finally {
       setBusyId(null);
     }

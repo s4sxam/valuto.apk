@@ -17,7 +17,7 @@ import {
   validateAndReconcileSplit,
 } from '../domain/money';
 import { SplitParticipant } from '../types/models';
-import { formatFirestoreActionError } from '../utils/firestoreSanitizers';
+import { formatDatabaseActionError } from '../utils/dataSanitizers';
 import { formatDate, formatRupees, sanitizeNumericInput } from '../utils/formatters';
 
 interface SplitHistoryCardProps {
@@ -203,7 +203,7 @@ export const SplitHistoryCard: React.FC<SplitHistoryCardProps> = ({
       setTitle('');
       setNamesRaw('');
     } catch (err) {
-      showToast(formatFirestoreActionError(err, 'Could not save split bill.'), 'warning');
+      showToast(formatDatabaseActionError(err, 'Could not save split bill.'), 'warning');
     } finally {
       setSaving(false);
     }
@@ -229,7 +229,7 @@ export const SplitHistoryCard: React.FC<SplitHistoryCardProps> = ({
           </div>
           <div className="flex flex-col gap-2">
             {settlements.balances.map((b) => {
-              const msg = `Hi ${b.debtor}, quick reminder from Vaulto: you owe ${b.creditor} ${formatRupees(b.amount)} across ${b.count} split ${b.count === 1 ? 'bill' : 'bills'}.`;
+              const msg = `Hi ${b.debtor}, quick reminder from Valuto: you owe ${b.creditor} ${formatRupees(b.amount)} across ${b.count} split ${b.count === 1 ? 'bill' : 'bills'}.`;
               return (
                 <div
                   key={`${b.debtor}_${b.creditor}`}
@@ -487,7 +487,7 @@ export const SplitHistoryCard: React.FC<SplitHistoryCardProps> = ({
                     onClick={() =>
                       void deleteSplit(split.id).catch((err) =>
                         showToast(
-                          formatFirestoreActionError(err, 'Could not delete split.'),
+                          formatDatabaseActionError(err, 'Could not delete split.'),
                           'warning'
                         )
                       )
@@ -507,7 +507,7 @@ export const SplitHistoryCard: React.FC<SplitHistoryCardProps> = ({
                       onClick={() =>
                         void toggleSplitParticipant(split, idx).catch((err) =>
                           showToast(
-                            formatFirestoreActionError(err, 'Could not update split.'),
+                            formatDatabaseActionError(err, 'Could not update split.'),
                             'warning'
                           )
                         )

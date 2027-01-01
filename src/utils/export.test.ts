@@ -55,7 +55,7 @@ describe('export utilities', () => {
       budget: 1000,
       spent: 0.3,
     });
-    expect(text).toContain('Vaulto Report — Personal');
+    expect(text).toContain('Valuto Report — Personal');
     expect(text).toContain('Food:');
   });
 });

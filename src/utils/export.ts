@@ -85,7 +85,7 @@ export function buildMonthlyReportText(params: {
     .slice(0, 5);
 
   const lines: string[] = [
-    `Vaulto Report — ${spaceLabel} (${monthLabel})`,
+    `Valuto Report — ${spaceLabel} (${monthLabel})`,
     `Transactions: ${expenses.length}`,
     `Total Spent: ${formatRupees(spent)}`,
   ];

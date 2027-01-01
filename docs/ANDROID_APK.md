@@ -1,51 +1,39 @@
-# Building the Vaulto Carbon-Copy Android APK
+# Valuto Android and Google sign-in
 
-Vaulto uses **Capacitor 9** to package the exact same production React + Vite build (`dist/`) into a native Android APK—so every screen, chart, animation, Spend Test folder, Monthly/Yearly Wrapped deck, calculator, and Firebase rule works identically to the website.
+## Configure Google sign-in
 
-## Option 1: One-Click Cloud Build (GitHub Actions)
+The Supabase project is named **Valuto**. Google manages the name shown on its own screens separately.
 
-No Android Studio install required on your computer:
+1. In [Google Auth Platform Branding](https://console.cloud.google.com/auth/branding), set the app name to **Valuto** and add the required contact details. Set the audience and publish or add test accounts as appropriate. Complete Google brand verification if the console requires it to display the name.
+2. Create an OAuth client of type **Web application** in [Google Auth Platform Clients](https://console.cloud.google.com/auth/clients). Set this authorized redirect URI exactly:
 
-1. Push this repository to GitHub on the `main` branch.
-2. Open the **Actions** tab → select **Build Android APK** (it runs automatically on push or click **Run workflow**).
-3. When it finishes, download **`Vaulto-Android-APK`** from the run's **Artifacts** section.
-4. Unzip it to get **`Vaulto-debug.apk`**, transfer it to your Android phone, and install it.
+   ```text
+   https://wvizxsgjkbciohqqqetm.supabase.co/auth/v1/callback
+   ```
+3. Turn on Google in [Valuto’s Supabase sign-in providers](https://supabase.com/dashboard/project/wvizxsgjkbciohqqqetm/auth/providers) and enter the Google Web client ID and secret there. The app uses the Supabase publishable key.
+4. In [Supabase URL Configuration](https://supabase.com/dashboard/project/wvizxsgjkbciohqqqetm/auth/url-configuration), add the callback URLs you use. Set Site URL to the deployed website’s origin when one is available.
 
-The workflow automatically replaces the default Capacitor launcher icon and splash screen with Vaulto's real logo from `public/pwa-512x512.png`.
+   | Target | Redirect URL |
+   | --- | --- |
+   | Android | `com.vaulto.budget://auth/callback` |
+   | Local browser | `http://localhost:3000/?valuto_auth=1` |
+   | Deployed browser | `https://your-valuto-host.example/?valuto_auth=1` |
 
-## Option 2: Build Locally with Android Studio
+Google may also display the Supabase hostname during account selection. A branded Supabase custom domain is needed if the hostname shown there should use your own domain. See the [Supabase Google setup guide](https://supabase.com/docs/guides/auth/social-sign-in/auth-google#setup-consent-screen-branding).
 
-Requires Node.js 24+, Java 21, and Android Studio / Android SDK (API 37):
+## Build Android
 
-```bash
-npm install
-npm run build
-npx cap add android   # first time only
-npx cap sync android
-npx cap open android
-```
+GitHub Actions workflow **Build Android APK** generates the Android platform, registers the callback, and packages `Valuto-debug.apk`. It can be run manually from the Actions tab. To build locally, install Node.js 24, Java 21 or newer, and the Android API 37 SDK.
 
-In Android Studio, go to **Build → Build Bundle(s) / APK(s) → Build APK(s)**.
-The compiled APK is saved at `android/app/build/outputs/apk/debug/app-debug.apk`.
-
-## Enabling Google Sign-In Inside the Android APK
-
-Vaulto uses native Android Google Sign-In (`@capacitor-firebase/authentication`) inside the APK so it never opens a broken browser popup. To authorize your APK with Google/Firebase:
-
-1. Create a reusable debug keystore once (or copy your existing `~/.android/debug.keystore`), encode it with `base64 -w0 debug.keystore`, and save it as a GitHub Repository Secret named **`ANDROID_KEYSTORE_BASE64`** so the SHA-1 fingerprint stays identical on every rebuild.
-2. Print or copy its **`SHA1:`** fingerprint (the workflow also prints it in the **Print debug APK SHA-1 fingerprint** step).
-3. In **Firebase Console** (`lexical-yardage-p61wv`) → **Project Settings → Your apps → Add app → Android**:
-   - Package name: `com.vaulto.budget`
-   - Paste your **SHA-1** fingerprint.
-4. Download **`google-services.json`** and add its full contents as a GitHub Repository Secret named **`GOOGLE_SERVICES_JSON`** (**Settings → Secrets and variables → Actions → New repository secret**).
-5. Re-run **Build Android APK**. The workflow restores the keystore and writes `android/app/google-services.json` automatically.
-
-## Keeping the APK in Sync with Website Updates
-
-Whenever you change the website:
-
-```bash
+```sh
+npm ci
+npx cap add android
 npm run apk:sync
+npm run apk:open
 ```
 
-Then rebuild the APK (locally or via GitHub Actions).
+Run `npx cap add android` once. For subsequent builds, start at `npm run apk:sync`. In Android Studio, use **Build APK(s)**. The output is `android/app/build/outputs/apk/debug/app-debug.apk`. Use the existing release signing key for APKs that need to update existing installations.
+
+## Verify a fresh account
+
+Install the APK or open the web build, then use a Google test account that has never signed in to Valuto. Sign in, finish profile setup, save a dated personal expense, and reopen it after signing out and signing back in. Repeat with a second account and confirm it cannot see the first account’s personal expense. On Android, verify both returning to an already open app and opening it from the browser callback after the operating system has closed it.

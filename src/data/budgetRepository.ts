@@ -14,15 +14,14 @@ import {
   runTransaction,
   serverTimestamp,
   setDoc,
-  Timestamp,
+  timestampMs,
   Unsubscribe,
   UpdateData,
   updateDoc,
   where,
   writeBatch,
-} from 'firebase/firestore';
-import { db } from '../firebase/config';
-import { handleFirestoreError, OperationType } from '../firebase/errors';
+} from '../supabase/documents';
+import { handleDatabaseError, OperationType } from '../supabase/errors';
 import {
   Category,
   Expense,
@@ -38,22 +37,20 @@ import { assertValidAmount } from '../domain/money';
 import {
   clampInt,
   clampStr,
-  isValidFirestoreId,
+  isValidRecordId,
   isValidUsername,
   MAX_YEAR,
   MIN_YEAR,
   normalizeMemberProfile,
   normalizeUsernameInput,
   sanitizeEpochMs,
-  sanitizeFirestoreId,
+  sanitizeRecordId,
   sanitizePhotoUrl,
-} from '../utils/firestoreSanitizers';
+} from '../utils/dataSanitizers';
 import { generateId } from '../utils/formatters';
 
 function toEpochMs(value: unknown): number {
-  if (value instanceof Timestamp) return value.toMillis();
-  if (typeof value === 'number' && Number.isFinite(value)) return value;
-  return Date.now();
+  return timestampMs(value) ?? Date.now();
 }
 
 function forwardSnapshotError(
@@ -63,7 +60,7 @@ function forwardSnapshotError(
   onError?: (err: Error) => void
 ): void {
   try {
-    handleFirestoreError(error, op, path);
+    handleDatabaseError(error, op, path);
   } catch (err) {
     if (onError && err instanceof Error) {
       onError(err);
@@ -150,12 +147,8 @@ function mapCategory(id: string, data: Record<string, unknown>): Category {
 
 function mapExpense(id: string, data: Record<string, unknown>): Expense {
   const createdMs = toEpochMs(data.createdAt);
-  const spentMs =
-    typeof data.spentAt === 'number' && data.spentAt > 0
-      ? data.spentAt
-      : data.spentAt instanceof Timestamp
-        ? data.spentAt.toMillis()
-        : createdMs;
+  const spentAt = timestampMs(data.spentAt);
+  const spentMs = spentAt !== undefined && spentAt > 0 ? spentAt : createdMs;
   const pm = data.paymentMethod;
   const paymentMethod: PaymentMethod | undefined =
     pm === 'UPI' || pm === 'CASH' || pm === 'CARD' || pm === 'BANK'
@@ -211,9 +204,9 @@ export const budgetRepository = {
     const memberProfiles: Record<string, FamilyMemberProfile> = creatorProfile
       ? { [creatorUid]: normalizeMemberProfile(creatorProfile) }
       : {};
-    const batch = writeBatch(db);
-    const familyRef = doc(db, 'families', familyId);
-    const userRef = doc(db, 'users', creatorUid);
+    const batch = writeBatch();
+    const familyRef = doc('families', familyId);
+    const userRef = doc('users', creatorUid);
 
     batch.set(familyRef, {
       id: familyId,
@@ -240,7 +233,7 @@ export const budgetRepository = {
         createdAt: Date.now(),
       };
     } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, `families/${familyId}`);
+      handleDatabaseError(error, OperationType.WRITE, `families/${familyId}`);
     }
   },
 
@@ -253,11 +246,11 @@ export const budgetRepository = {
     photoUrl: string;
   }): Promise<RequestJoinOutcome> {
     const trimmed = input.familyId.trim();
-    if (!isValidFirestoreId(trimmed)) return { status: 'not_found' };
+    if (!isValidRecordId(trimmed)) return { status: 'not_found' };
 
-    const familyRef = doc(db, 'families', trimmed);
-    const userRef = doc(db, 'users', input.uid);
-    const reqRef = doc(db, 'families', trimmed, 'joinRequests', input.uid);
+    const familyRef = doc('families', trimmed);
+    const userRef = doc('users', input.uid);
+    const reqRef = doc('families', trimmed, 'joinRequests', input.uid);
 
     try {
       const famSnap = await getDoc(familyRef);
@@ -282,7 +275,7 @@ export const budgetRepository = {
       }
 
       const cleanUsername = normalizeUsernameInput(input.username);
-      const batch = writeBatch(db);
+      const batch = writeBatch();
       batch.set(reqRef, {
         uid: input.uid,
         familyId: trimmed,
@@ -298,7 +291,7 @@ export const budgetRepository = {
 
       return { status: 'requested', familyName: family.name, familyId: trimmed };
     } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, `families/${trimmed}/joinRequests/${input.uid}`);
+      handleDatabaseError(error, OperationType.WRITE, `families/${trimmed}/joinRequests/${input.uid}`);
     }
   },
 
@@ -307,13 +300,13 @@ export const budgetRepository = {
     uid: string
   ): Promise<{ exists: boolean; familyName: string }> {
     const trimmed = familyId.trim();
-    if (!isValidFirestoreId(trimmed) || !isValidFirestoreId(uid)) {
+    if (!isValidRecordId(trimmed) || !isValidRecordId(uid)) {
       return { exists: false, familyName: '' };
     }
     try {
       const [famSnap, reqSnap] = await Promise.all([
-        getDoc(doc(db, 'families', trimmed)),
-        getDoc(doc(db, 'families', trimmed, 'joinRequests', uid)),
+        getDoc(doc('families', trimmed)),
+        getDoc(doc('families', trimmed, 'joinRequests', uid)),
       ]);
       return {
         exists: famSnap.exists() && reqSnap.exists(),
@@ -326,14 +319,14 @@ export const budgetRepository = {
 
   async cancelJoinRequest(familyId: string, uid: string): Promise<void> {
     const trimmed = familyId.trim();
-    if (!isValidFirestoreId(trimmed) || !isValidFirestoreId(uid)) return;
+    if (!isValidRecordId(trimmed) || !isValidRecordId(uid)) return;
     try {
-      const batch = writeBatch(db);
-      batch.delete(doc(db, 'families', trimmed, 'joinRequests', uid));
-      batch.update(doc(db, 'users', uid), { pendingFamilyId: '' });
+      const batch = writeBatch();
+      batch.delete(doc('families', trimmed, 'joinRequests', uid));
+      batch.update(doc('users', uid), { pendingFamilyId: '' });
       await batch.commit();
     } catch (error) {
-      handleFirestoreError(error, OperationType.DELETE, `families/${trimmed}/joinRequests/${uid}`);
+      handleDatabaseError(error, OperationType.DELETE, `families/${trimmed}/joinRequests/${uid}`);
     }
   },
 
@@ -342,12 +335,12 @@ export const budgetRepository = {
     onData: (requests: FamilyJoinRequest[]) => void,
     onError?: (err: Error) => void
   ): Unsubscribe {
-    if (!isValidFirestoreId(familyId)) {
+    if (!isValidRecordId(familyId)) {
       onData([]);
       return () => {};
     }
     const path = `families/${familyId}/joinRequests`;
-    const q = query(collection(db, 'families', familyId, 'joinRequests'), limit(30));
+    const q = query(collection('families', familyId, 'joinRequests'), limit(30));
     return onSnapshot(
       q,
       (snap) => {
@@ -363,11 +356,11 @@ export const budgetRepository = {
   },
 
   async approveJoinRequest(familyId: string, req: FamilyJoinRequest): Promise<void> {
-    if (!isValidFirestoreId(familyId) || !isValidFirestoreId(req.uid)) return;
-    const famRef = doc(db, 'families', familyId);
-    const reqRef = doc(db, 'families', familyId, 'joinRequests', req.uid);
+    if (!isValidRecordId(familyId) || !isValidRecordId(req.uid)) return;
+    const famRef = doc('families', familyId);
+    const reqRef = doc('families', familyId, 'joinRequests', req.uid);
     try {
-      await runTransaction(db, async (tx) => {
+      await runTransaction(async (tx) => {
         const famSnap = await tx.get(famRef);
         if (!famSnap.exists()) throw new Error('Family group not found.');
         const fam = mapFamily(familyId, famSnap.data());
@@ -400,28 +393,28 @@ export const budgetRepository = {
       ) {
         throw error;
       }
-      handleFirestoreError(error, OperationType.UPDATE, `families/${familyId}`);
+      handleDatabaseError(error, OperationType.UPDATE, `families/${familyId}`);
     }
   },
 
   async rejectJoinRequest(familyId: string, requestUid: string): Promise<void> {
-    if (!isValidFirestoreId(familyId) || !isValidFirestoreId(requestUid)) return;
+    if (!isValidRecordId(familyId) || !isValidRecordId(requestUid)) return;
     const path = `families/${familyId}/joinRequests/${requestUid}`;
     try {
-      await deleteDoc(doc(db, 'families', familyId, 'joinRequests', requestUid));
+      await deleteDoc(doc('families', familyId, 'joinRequests', requestUid));
     } catch (error) {
-      handleFirestoreError(error, OperationType.DELETE, path);
+      handleDatabaseError(error, OperationType.DELETE, path);
     }
   },
 
   async addMemberDirectly(familyId: string, target: PublicProfile): Promise<'added' | 'already_member' | 'full'> {
-    if (!isValidFirestoreId(familyId) || !isValidFirestoreId(target.uid)) {
+    if (!isValidRecordId(familyId) || !isValidRecordId(target.uid)) {
       throw new Error('Invalid family or member ID.');
     }
-    const famRef = doc(db, 'families', familyId);
-    const reqRef = doc(db, 'families', familyId, 'joinRequests', target.uid);
+    const famRef = doc('families', familyId);
+    const reqRef = doc('families', familyId, 'joinRequests', target.uid);
     try {
-      return await runTransaction(db, async (tx) => {
+      return await runTransaction(async (tx) => {
         const famSnap = await tx.get(famRef);
         if (!famSnap.exists()) throw new Error('Family group not found.');
         const fam = mapFamily(familyId, famSnap.data());
@@ -454,32 +447,32 @@ export const budgetRepository = {
       if (error instanceof Error && error.message.includes('Family group not found')) {
         throw error;
       }
-      handleFirestoreError(error, OperationType.UPDATE, `families/${familyId}`);
+      handleDatabaseError(error, OperationType.UPDATE, `families/${familyId}`);
     }
   },
 
   async updateFamilyAdmins(familyId: string, nextAdmins: string[]): Promise<void> {
-    if (!isValidFirestoreId(familyId)) return;
+    if (!isValidRecordId(familyId)) return;
     const uniqueAdmins = Array.from(
-      new Set(nextAdmins.filter((u) => isValidFirestoreId(u)))
+      new Set(nextAdmins.filter((u) => isValidRecordId(u)))
     ).slice(0, 20);
     if (uniqueAdmins.length === 0) {
       throw new Error('A family must keep at least one admin.');
     }
     const path = `families/${familyId}`;
     try {
-      await updateDoc(doc(db, 'families', familyId), { admins: uniqueAdmins });
+      await updateDoc(doc('families', familyId), { admins: uniqueAdmins });
     } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, path);
+      handleDatabaseError(error, OperationType.UPDATE, path);
     }
   },
 
   async removeMember(familyId: string, targetUid: string): Promise<void> {
-    if (!isValidFirestoreId(familyId) || !isValidFirestoreId(targetUid)) return;
-    const famRef = doc(db, 'families', familyId);
+    if (!isValidRecordId(familyId) || !isValidRecordId(targetUid)) return;
+    const famRef = doc('families', familyId);
     const path = `families/${familyId}`;
     try {
-      await runTransaction(db, async (tx) => {
+      await runTransaction(async (tx) => {
         const snap = await tx.get(famRef);
         if (!snap.exists()) return;
         const fam = mapFamily(familyId, snap.data());
@@ -511,21 +504,21 @@ export const budgetRepository = {
       if (error instanceof Error && error.message.includes('last admin')) {
         throw error;
       }
-      handleFirestoreError(error, OperationType.UPDATE, path);
+      handleDatabaseError(error, OperationType.UPDATE, path);
     }
   },
 
   async renameFamily(familyId: string, name: string): Promise<void> {
-    if (!isValidFirestoreId(familyId)) return;
+    if (!isValidRecordId(familyId)) return;
     const path = `families/${familyId}`;
     const safeName = clampStr(name, 30);
     if (!safeName) {
       throw new Error('Family name cannot be empty.');
     }
     try {
-      await updateDoc(doc(db, 'families', familyId), { name: safeName });
+      await updateDoc(doc('families', familyId), { name: safeName });
     } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, path);
+      handleDatabaseError(error, OperationType.UPDATE, path);
     }
   },
 
@@ -534,25 +527,25 @@ export const budgetRepository = {
     uid: string,
     profile: FamilyMemberProfile
   ): Promise<void> {
-    if (!isValidFirestoreId(familyId) || !isValidFirestoreId(uid)) return;
+    if (!isValidRecordId(familyId) || !isValidRecordId(uid)) return;
     const path = `families/${familyId}`;
     const normalized = normalizeMemberProfile(profile);
     try {
-      await updateDoc(doc(db, 'families', familyId), {
+      await updateDoc(doc('families', familyId), {
         [`memberProfiles.${uid}`]: normalized,
       });
     } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, path);
+      handleDatabaseError(error, OperationType.UPDATE, path);
     }
   },
 
   async leaveFamily(uid: string, familyId: string): Promise<void> {
-    if (!isValidFirestoreId(uid) || !isValidFirestoreId(familyId)) return;
+    if (!isValidRecordId(uid) || !isValidRecordId(familyId)) return;
     const path = `families/${familyId}`;
-    const familyRef = doc(db, 'families', familyId);
-    const userRef = doc(db, 'users', uid);
+    const familyRef = doc('families', familyId);
+    const userRef = doc('users', uid);
     try {
-      await runTransaction(db, async (tx) => {
+      await runTransaction(async (tx) => {
         const snap = await tx.get(familyRef);
         const data = snap.exists() ? snap.data() : null;
         const fam = data ? mapFamily(familyId, data) : null;
@@ -587,7 +580,7 @@ export const budgetRepository = {
       if (error instanceof Error && error.message.includes('only Admin')) {
         throw error;
       }
-      handleFirestoreError(error, OperationType.UPDATE, path);
+      handleDatabaseError(error, OperationType.UPDATE, path);
     }
   },
 
@@ -596,13 +589,13 @@ export const budgetRepository = {
     onData: (family: FamilyGroup | null) => void,
     onError?: (err: Error) => void
   ): Unsubscribe {
-    if (!isValidFirestoreId(familyId)) {
+    if (!isValidRecordId(familyId)) {
       onData(null);
       return () => {};
     }
     const path = `families/${familyId}`;
     return onSnapshot(
-      doc(db, 'families', familyId),
+      doc('families', familyId),
       (snap) => {
         onData(snap.exists() ? mapFamily(snap.id, snap.data()) : null);
       },
@@ -617,13 +610,13 @@ export const budgetRepository = {
     onData: (family: FamilyGroup | null) => void,
     onError?: (err: Error) => void
   ): Unsubscribe {
-    if (!isValidFirestoreId(uid)) {
+    if (!isValidRecordId(uid)) {
       onData(null);
       return () => {};
     }
     const path = 'families';
     const q = query(
-      collection(db, 'families'),
+      collection('families'),
       where('members', 'array-contains', uid),
       limit(1)
     );
@@ -644,7 +637,7 @@ export const budgetRepository = {
   },
 
   async updateFamilyBudget(familyId: string, budget: number): Promise<void> {
-    if (!isValidFirestoreId(familyId)) return;
+    if (!isValidRecordId(familyId)) return;
     const path = `families/${familyId}`;
     const safeBudget = assertValidAmount(budget, {
       min: 1,
@@ -652,11 +645,11 @@ export const budgetRepository = {
       label: 'Family monthly budget',
     });
     try {
-      await updateDoc(doc(db, 'families', familyId), {
+      await updateDoc(doc('families', familyId), {
         monthlyBudget: safeBudget,
       });
     } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, path);
+      handleDatabaseError(error, OperationType.UPDATE, path);
     }
   },
 
@@ -677,7 +670,7 @@ export const budgetRepository = {
       max: 10_000_000,
       label: 'Monthly budget',
     });
-    const ref = doc(db, 'budgets', id);
+    const ref = doc('budgets', id);
 
     try {
       const snap = await getDoc(ref);
@@ -694,7 +687,7 @@ export const budgetRepository = {
         });
       }
     } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, path);
+      handleDatabaseError(error, OperationType.WRITE, path);
     }
   },
 
@@ -710,7 +703,7 @@ export const budgetRepository = {
     const id = `${uid}_${safeMonth}_${safeYear}`;
     const path = `budgets/${id}`;
     return onSnapshot(
-      doc(db, 'budgets', id),
+      doc('budgets', id),
       (snap) => {
         if (!snap.exists()) {
           onData(0);
@@ -733,7 +726,7 @@ export const budgetRepository = {
     onError?: (err: Error) => void
   ): Unsubscribe {
     const path = `users/${uid}/categories`;
-    const q = query(collection(db, 'users', uid, 'categories'), limit(50));
+    const q = query(collection('users', uid, 'categories'), limit(50));
     return onSnapshot(
       q,
       (snap) => {
@@ -765,20 +758,20 @@ export const budgetRepository = {
       isDefault: false,
     };
     try {
-      await setDoc(doc(db, 'users', uid, 'categories', id), cat);
+      await setDoc(doc('users', uid, 'categories', id), cat);
       return cat;
     } catch (error) {
-      handleFirestoreError(error, OperationType.CREATE, path);
+      handleDatabaseError(error, OperationType.CREATE, path);
     }
   },
 
   async deleteCustomCategory(uid: string, categoryId: string): Promise<void> {
-    if (!isValidFirestoreId(categoryId)) return;
+    if (!isValidRecordId(categoryId)) return;
     const path = `users/${uid}/categories/${categoryId}`;
     try {
-      await deleteDoc(doc(db, 'users', uid, 'categories', categoryId));
+      await deleteDoc(doc('users', uid, 'categories', categoryId));
     } catch (error) {
-      handleFirestoreError(error, OperationType.DELETE, path);
+      handleDatabaseError(error, OperationType.DELETE, path);
     }
   },
 
@@ -802,7 +795,7 @@ export const budgetRepository = {
   }): Promise<void> {
     const safeFamilyId =
       input.spaceType === SpaceType.FAMILY ? input.familyId.trim() : '';
-    if (input.spaceType === SpaceType.FAMILY && !isValidFirestoreId(safeFamilyId)) {
+    if (input.spaceType === SpaceType.FAMILY && !isValidRecordId(safeFamilyId)) {
       throw new Error('Join or create a family space before adding a family expense.');
     }
 
@@ -816,7 +809,7 @@ export const budgetRepository = {
     });
     const safeMonth = clampInt(input.month, 1, 12, 1);
     const safeYear = clampInt(input.year, MIN_YEAR, MAX_YEAR, nowYear);
-    const safeCategoryId = sanitizeFirestoreId(input.categoryId, 'other');
+    const safeCategoryId = sanitizeRecordId(input.categoryId, 'other');
 
     const payload: Record<string, unknown> = {
       id,
@@ -846,9 +839,9 @@ export const budgetRepository = {
       payload.paymentMethod = input.paymentMethod;
     }
     try {
-      await setDoc(doc(db, 'expenses', id), payload);
+      await setDoc(doc('expenses', id), payload);
     } catch (error) {
-      handleFirestoreError(error, OperationType.CREATE, path);
+      handleDatabaseError(error, OperationType.CREATE, path);
     }
   },
 
@@ -874,13 +867,13 @@ export const budgetRepository = {
     if (items.length > 50) {
       throw new Error('Cannot save more than 50 split lines in a single batch.');
     }
-    const batch = writeBatch(db);
+    const batch = writeBatch();
     const nowYear = new Date().getFullYear();
 
     for (const input of items) {
       const safeFamilyId =
         input.spaceType === SpaceType.FAMILY ? input.familyId.trim() : '';
-      if (input.spaceType === SpaceType.FAMILY && !isValidFirestoreId(safeFamilyId)) {
+      if (input.spaceType === SpaceType.FAMILY && !isValidRecordId(safeFamilyId)) {
         throw new Error('Join or create a family space before adding a family expense.');
       }
       const id = generateId();
@@ -896,7 +889,7 @@ export const budgetRepository = {
         userId: input.userId,
         userName: clampStr(input.userName, 100) || 'Member',
         userEmoji: clampStr(input.userEmoji, 16) || 'avatar:family',
-        categoryId: sanitizeFirestoreId(input.categoryId, 'other'),
+        categoryId: sanitizeRecordId(input.categoryId, 'other'),
         categoryName: clampStr(input.categoryName, 30) || 'Other',
         categoryEmoji: clampStr(input.categoryEmoji, 16) || 'icon:tag',
         amount: safeAmount,
@@ -916,13 +909,13 @@ export const budgetRepository = {
       ) {
         payload.paymentMethod = input.paymentMethod;
       }
-      batch.set(doc(db, 'expenses', id), payload);
+      batch.set(doc('expenses', id), payload);
     }
 
     try {
       await batch.commit();
     } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, 'expenses');
+      handleDatabaseError(error, OperationType.WRITE, 'expenses');
     }
   },
 
@@ -940,7 +933,7 @@ export const budgetRepository = {
       paymentMethod?: PaymentMethod;
     }
   ): Promise<void> {
-    if (!isValidFirestoreId(id)) return;
+    if (!isValidRecordId(id)) return;
     const path = `expenses/${id}`;
     const safeAmount = assertValidAmount(patch.amount, {
       min: 0.01,
@@ -957,7 +950,7 @@ export const budgetRepository = {
         ? patch.paymentMethod
         : undefined;
     const data = {
-      categoryId: sanitizeFirestoreId(patch.categoryId, 'other'),
+      categoryId: sanitizeRecordId(patch.categoryId, 'other'),
       categoryName: clampStr(patch.categoryName, 30) || 'Other',
       categoryEmoji: clampStr(patch.categoryEmoji, 16) || 'icon:tag',
       amount: safeAmount,
@@ -968,19 +961,19 @@ export const budgetRepository = {
       ...(validPaymentMethod ? { paymentMethod: validPaymentMethod } : {}),
     };
     try {
-      await updateDoc(doc(db, 'expenses', id), data);
+      await updateDoc(doc('expenses', id), data);
     } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, path);
+      handleDatabaseError(error, OperationType.UPDATE, path);
     }
   },
 
   async deleteExpense(id: string): Promise<void> {
-    if (!isValidFirestoreId(id)) return;
+    if (!isValidRecordId(id)) return;
     const path = `expenses/${id}`;
     try {
-      await deleteDoc(doc(db, 'expenses', id));
+      await deleteDoc(doc('expenses', id));
     } catch (error) {
-      handleFirestoreError(error, OperationType.DELETE, path);
+      handleDatabaseError(error, OperationType.DELETE, path);
     }
   },
 
@@ -991,13 +984,13 @@ export const budgetRepository = {
     year: number
   ): Promise<Expense[]> {
     const path = 'expenses';
-    if (!isValidFirestoreId(ownerOrFamilyId)) return [];
+    if (!isValidRecordId(ownerOrFamilyId)) return [];
     const safeMonth = clampInt(month, 1, 12, 1);
     const safeYear = clampInt(year, MIN_YEAR, MAX_YEAR, new Date().getFullYear());
     const q =
       spaceType === SpaceType.PERSONAL
-        ? query(collection(db, path), where('userId', '==', ownerOrFamilyId), limit(1000))
-        : query(collection(db, path), where('familyId', '==', ownerOrFamilyId), limit(1000));
+        ? query(collection(path), where('userId', '==', ownerOrFamilyId), limit(1000))
+        : query(collection(path), where('familyId', '==', ownerOrFamilyId), limit(1000));
     try {
       const snap = await getDocs(q);
       return snap.docs
@@ -1008,7 +1001,7 @@ export const budgetRepository = {
         )
         .sort((a, b) => b.date - a.date);
     } catch (error) {
-      handleFirestoreError(error, OperationType.LIST, path);
+      handleDatabaseError(error, OperationType.LIST, path);
     }
   },
 
@@ -1022,12 +1015,12 @@ export const budgetRepository = {
     const id = `${uid}_${safeMonth}_${safeYear}`;
     const path = `budgets/${id}`;
     try {
-      const snap = await getDoc(doc(db, 'budgets', id));
+      const snap = await getDoc(doc('budgets', id));
       if (!snap.exists()) return 0;
       const val = snap.data().amount;
       return typeof val === 'number' ? val : 0;
     } catch (error) {
-      handleFirestoreError(error, OperationType.GET, path);
+      handleDatabaseError(error, OperationType.GET, path);
     }
   },
 
@@ -1036,11 +1029,11 @@ export const budgetRepository = {
     ownerOrFamilyId: string
   ): Promise<Expense[]> {
     const path = 'expenses';
-    if (!isValidFirestoreId(ownerOrFamilyId)) return [];
+    if (!isValidRecordId(ownerOrFamilyId)) return [];
     const q =
       spaceType === SpaceType.PERSONAL
-        ? query(collection(db, path), where('userId', '==', ownerOrFamilyId), limit(1000))
-        : query(collection(db, path), where('familyId', '==', ownerOrFamilyId), limit(1000));
+        ? query(collection(path), where('userId', '==', ownerOrFamilyId), limit(1000))
+        : query(collection(path), where('familyId', '==', ownerOrFamilyId), limit(1000));
     try {
       const snap = await getDocs(q);
       return snap.docs
@@ -1048,7 +1041,7 @@ export const budgetRepository = {
         .filter((e) => e.spaceType === spaceType)
         .sort((a, b) => b.date - a.date);
     } catch (error) {
-      handleFirestoreError(error, OperationType.LIST, path);
+      handleDatabaseError(error, OperationType.LIST, path);
     }
   },
 
@@ -1069,14 +1062,14 @@ export const budgetRepository = {
     onData: (expenses: Expense[]) => void,
     onError?: (err: Error) => void
   ): Unsubscribe {
-    if (!isValidFirestoreId(uid)) {
+    if (!isValidRecordId(uid)) {
       onData([]);
       return () => {};
     }
     const path = 'expenses';
     const safeMonth = clampInt(month, 1, 12, 1);
     const safeYear = clampInt(year, MIN_YEAR, MAX_YEAR, new Date().getFullYear());
-    const q = query(collection(db, path), where('userId', '==', uid), limit(1000));
+    const q = query(collection(path), where('userId', '==', uid), limit(1000));
     return onSnapshot(
       q,
       (snap) => {
@@ -1104,14 +1097,14 @@ export const budgetRepository = {
     onData: (expenses: Expense[]) => void,
     onError?: (err: Error) => void
   ): Unsubscribe {
-    if (!isValidFirestoreId(familyId)) {
+    if (!isValidRecordId(familyId)) {
       onData([]);
       return () => {};
     }
     const path = 'expenses';
     const safeMonth = clampInt(month, 1, 12, 1);
     const safeYear = clampInt(year, MIN_YEAR, MAX_YEAR, new Date().getFullYear());
-    const q = query(collection(db, path), where('familyId', '==', familyId), limit(1000));
+    const q = query(collection(path), where('familyId', '==', familyId), limit(1000));
     return onSnapshot(
       q,
       (snap) => {

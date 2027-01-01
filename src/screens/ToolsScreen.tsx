@@ -71,7 +71,7 @@ import {
   downloadRangeExpensesCsv,
 } from '../utils/export';
 import { formatCalendarDate } from '../domain/dates';
-import { formatFirestoreActionError } from '../utils/firestoreSanitizers';
+import { formatDatabaseActionError } from '../utils/dataSanitizers';
 import { formatMonthYear, formatRupees, sanitizeNumericInput } from '../utils/formatters';
 
 interface ToolsScreenProps {
@@ -137,7 +137,7 @@ export const ToolsScreen: React.FC<ToolsScreenProps> = ({
     currentBudget,
     totalSpent,
     totalIncome,
-    firebaseUser,
+    authUser,
     setPersonalBudget,
     updateFamilyBudget,
     showToast,
@@ -195,7 +195,7 @@ export const ToolsScreen: React.FC<ToolsScreenProps> = ({
 
   const handleExportRange = async () => {
     const ownerOrFamilyId =
-      activeSpace === SpaceType.FAMILY ? family?.id : firebaseUser?.uid;
+      activeSpace === SpaceType.FAMILY ? family?.id : authUser?.uid;
     if (!ownerOrFamilyId || !rangeFrom || !rangeTo) return;
     const fromMs = new Date(`${rangeFrom}T00:00:00`).getTime();
     const toMs = new Date(`${rangeTo}T23:59:59.999`).getTime();
@@ -224,7 +224,7 @@ export const ToolsScreen: React.FC<ToolsScreenProps> = ({
       });
       showToast(`Exported ${ranged.length} records`);
     } catch (err) {
-      showToast(formatFirestoreActionError(err, 'Could not export expenses.'), 'warning');
+      showToast(formatDatabaseActionError(err, 'Could not export expenses.'), 'warning');
     } finally {
       setExportingRange(false);
     }
@@ -390,7 +390,7 @@ export const ToolsScreen: React.FC<ToolsScreenProps> = ({
         );
       }
     } catch (err) {
-      showToast(formatFirestoreActionError(err, 'Could not update budget.'), 'warning');
+      showToast(formatDatabaseActionError(err, 'Could not update budget.'), 'warning');
     }
   };
 
@@ -524,7 +524,7 @@ export const ToolsScreen: React.FC<ToolsScreenProps> = ({
 
             {spendTestMode === 'folder' ? (
               <SpendTestTracker
-                uid={firebaseUser?.uid ?? null}
+                uid={authUser?.uid ?? null}
                 suggestedTarget={stress.totalOut}
                 onShowToast={showToast}
               />
@@ -1340,7 +1340,7 @@ export const ToolsScreen: React.FC<ToolsScreenProps> = ({
             <section className="hidden print:block md:col-span-2">
               <div className="border-b border-gray-300 pb-3">
                 <h2 className="text-xl font-bold text-black">
-                  Vaulto Statement — {spaceLabel}
+                  Valuto Statement — {spaceLabel}
                 </h2>
                 <p className="text-xs text-gray-600">
                   {monthLabel} · {expenses.length} transactions · Total Spent:{' '}

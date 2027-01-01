@@ -322,11 +322,11 @@ export function buildReminderPaidTogglePatch(
     existingSkipped.delete(occurrenceKey);
   }
 
-  // Keep bounded history (most recent 60 occurrences) to prevent unbounded Firestore arrays
+  // Keep bounded history (most recent 60 occurrences) to prevent unbounded stored arrays
   const paidArr = Array.from(existingPaid).slice(-60);
   const skippedArr = Array.from(existingSkipped).slice(-60);
 
-  // Maintain valid legacy `lastPaidMonth` ("M-YYYY" or "") for Firestore rules compatibility
+  // Maintain valid legacy `lastPaidMonth` ("M-YYYY" or "") for legacy rule compatibility
   const monthKey = getMonthKey(getCalendarDateParts(now, timeZone));
   const legacyLastPaid =
     reminder.frequency === 'MONTHLY'

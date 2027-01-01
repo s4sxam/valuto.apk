@@ -20,7 +20,7 @@ interface AnimatedSegmentedTabsProps<T extends string> {
 const BUTTER_EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
 
 /**
- * GPU-composited gliding segmented tabs matching Vaulto's frosted glass motion language.
+ * GPU-composited gliding segmented tabs matching Valuto's frosted glass motion language.
  */
 export function AnimatedSegmentedTabs<T extends string>({
   items,

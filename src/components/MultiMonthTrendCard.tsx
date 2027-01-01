@@ -28,15 +28,15 @@ function shortTick(val: number): string {
 }
 
 export const MultiMonthTrendCard: React.FC = () => {
-  const { activeSpace, family, firebaseUser, month, year, darkMode } = useVaulto();
+  const { activeSpace, family, authUser, month, year, darkMode } = useVaulto();
   const [range, setRange] = useState<6 | 12>(6);
   const [allExpenses, setAllExpenses] = useState<Expense[]>([]);
   const [allIncomes, setAllIncomes] = useState<Income[]>([]);
   const [loading, setLoading] = useState(false);
 
   const ownerOrFamilyId =
-    activeSpace === SpaceType.FAMILY ? family?.id : firebaseUser?.uid;
-  const uid = firebaseUser?.uid;
+    activeSpace === SpaceType.FAMILY ? family?.id : authUser?.uid;
+  const uid = authUser?.uid;
 
   useEffect(() => {
     if (!ownerOrFamilyId || !uid) return;

@@ -8,13 +8,12 @@ import {
   query,
   serverTimestamp,
   setDoc,
-  Timestamp,
+  timestampMs,
   Unsubscribe,
   updateDoc,
   where,
-} from 'firebase/firestore';
-import { db } from '../firebase/config';
-import { handleFirestoreError, OperationType } from '../firebase/errors';
+} from '../supabase/documents';
+import { handleDatabaseError, OperationType } from '../supabase/errors';
 import {
   CategoryBudget,
   Income,
@@ -29,18 +28,16 @@ import { assertValidAmount, validateAndReconcileSplit } from '../domain/money';
 import {
   clampInt,
   clampStr,
-  isValidFirestoreId,
+  isValidRecordId,
   MAX_YEAR,
   MIN_YEAR,
   sanitizeEpochMs,
   sanitizeSplitParticipants,
-} from '../utils/firestoreSanitizers';
+} from '../utils/dataSanitizers';
 import { generateId } from '../utils/formatters';
 
 function toEpochMs(value: unknown): number {
-  if (value instanceof Timestamp) return value.toMillis();
-  if (typeof value === 'number' && Number.isFinite(value)) return value;
-  return Date.now();
+  return timestampMs(value) ?? Date.now();
 }
 
 function forwardSnapshotError(
@@ -50,7 +47,7 @@ function forwardSnapshotError(
   onError?: (err: Error) => void
 ): void {
   try {
-    handleFirestoreError(error, op, path);
+    handleDatabaseError(error, op, path);
   } catch (err) {
     if (onError && err instanceof Error) {
       onError(err);
@@ -176,7 +173,7 @@ export const financeRepository = {
     const safeYear = clampInt(year, MIN_YEAR, MAX_YEAR, new Date().getFullYear());
     // Single-field query on year avoids composite index requirements
     const q = query(
-      collection(db, 'users', uid, 'incomes'),
+      collection('users', uid, 'incomes'),
       where('year', '==', safeYear),
       limit(500)
     );
@@ -204,7 +201,7 @@ export const financeRepository = {
     const safeMonth = clampInt(month, 1, 12, 1);
     const safeYear = clampInt(year, MIN_YEAR, MAX_YEAR, new Date().getFullYear());
     const q = query(
-      collection(db, 'users', uid, 'incomes'),
+      collection('users', uid, 'incomes'),
       where('year', '==', safeYear),
       limit(500)
     );
@@ -215,20 +212,20 @@ export const financeRepository = {
         .filter((item) => item.month === safeMonth)
         .sort((a, b) => b.receivedAt - a.receivedAt);
     } catch (error) {
-      handleFirestoreError(error, OperationType.LIST, path);
+      handleDatabaseError(error, OperationType.LIST, path);
     }
   },
 
   async fetchAllIncomes(uid: string): Promise<Income[]> {
     const path = `users/${uid}/incomes`;
-    const q = query(collection(db, 'users', uid, 'incomes'), limit(500));
+    const q = query(collection('users', uid, 'incomes'), limit(500));
     try {
       const snap = await getDocs(q);
       return snap.docs
         .map((d) => mapIncome(d.id, d.data()))
         .sort((a, b) => b.receivedAt - a.receivedAt);
     } catch (error) {
-      handleFirestoreError(error, OperationType.LIST, path);
+      handleDatabaseError(error, OperationType.LIST, path);
     }
   },
 
@@ -264,9 +261,9 @@ export const financeRepository = {
       createdAt: serverTimestamp(),
     };
     try {
-      await setDoc(doc(db, 'users', uid, 'incomes', id), payload);
+      await setDoc(doc('users', uid, 'incomes', id), payload);
     } catch (error) {
-      handleFirestoreError(error, OperationType.CREATE, path);
+      handleDatabaseError(error, OperationType.CREATE, path);
     }
   },
 
@@ -283,7 +280,7 @@ export const financeRepository = {
       note: string;
     }
   ): Promise<void> {
-    if (!isValidFirestoreId(incomeId)) return;
+    if (!isValidRecordId(incomeId)) return;
     const path = `users/${uid}/incomes/${incomeId}`;
     const safeAmount = assertValidAmount(input.amount, {
       min: 0.01,
@@ -292,7 +289,7 @@ export const financeRepository = {
     });
     const safeSource = VALID_SOURCES.includes(input.source) ? input.source : 'OTHER';
     try {
-      await updateDoc(doc(db, 'users', uid, 'incomes', incomeId), {
+      await updateDoc(doc('users', uid, 'incomes', incomeId), {
         title: clampStr(input.title, 40) || 'Income',
         amount: safeAmount,
         source: safeSource,
@@ -302,17 +299,17 @@ export const financeRepository = {
         note: clampStr(input.note, 100),
       });
     } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, path);
+      handleDatabaseError(error, OperationType.UPDATE, path);
     }
   },
 
   async deleteIncome(uid: string, incomeId: string): Promise<void> {
-    if (!isValidFirestoreId(incomeId)) return;
+    if (!isValidRecordId(incomeId)) return;
     const path = `users/${uid}/incomes/${incomeId}`;
     try {
-      await deleteDoc(doc(db, 'users', uid, 'incomes', incomeId));
+      await deleteDoc(doc('users', uid, 'incomes', incomeId));
     } catch (error) {
-      handleFirestoreError(error, OperationType.DELETE, path);
+      handleDatabaseError(error, OperationType.DELETE, path);
     }
   },
 
@@ -324,7 +321,7 @@ export const financeRepository = {
     onError?: (err: Error) => void
   ): Unsubscribe {
     const path = `users/${uid}/categoryBudgets`;
-    const q = query(collection(db, 'users', uid, 'categoryBudgets'), limit(100));
+    const q = query(collection('users', uid, 'categoryBudgets'), limit(100));
     return onSnapshot(
       q,
       (snap) => {
@@ -357,19 +354,19 @@ export const financeRepository = {
       limit: safeLimit,
     };
     try {
-      await setDoc(doc(db, 'users', uid, 'categoryBudgets', id), payload);
+      await setDoc(doc('users', uid, 'categoryBudgets', id), payload);
     } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, path);
+      handleDatabaseError(error, OperationType.WRITE, path);
     }
   },
 
   async deleteCategoryBudget(uid: string, budgetId: string): Promise<void> {
-    if (!isValidFirestoreId(budgetId)) return;
+    if (!isValidRecordId(budgetId)) return;
     const path = `users/${uid}/categoryBudgets/${budgetId}`;
     try {
-      await deleteDoc(doc(db, 'users', uid, 'categoryBudgets', budgetId));
+      await deleteDoc(doc('users', uid, 'categoryBudgets', budgetId));
     } catch (error) {
-      handleFirestoreError(error, OperationType.DELETE, path);
+      handleDatabaseError(error, OperationType.DELETE, path);
     }
   },
 
@@ -381,7 +378,7 @@ export const financeRepository = {
     onError?: (err: Error) => void
   ): Unsubscribe {
     const path = `users/${uid}/splits`;
-    const q = query(collection(db, 'users', uid, 'splits'), limit(100));
+    const q = query(collection('users', uid, 'splits'), limit(100));
     return onSnapshot(
       q,
       (snap) => {
@@ -428,9 +425,9 @@ export const financeRepository = {
       createdAt: serverTimestamp(),
     };
     try {
-      await setDoc(doc(db, 'users', uid, 'splits', id), payload);
+      await setDoc(doc('users', uid, 'splits', id), payload);
     } catch (error) {
-      handleFirestoreError(error, OperationType.CREATE, path);
+      handleDatabaseError(error, OperationType.CREATE, path);
     }
   },
 
@@ -439,28 +436,28 @@ export const financeRepository = {
     splitId: string,
     participants: SplitParticipant[]
   ): Promise<void> {
-    if (!isValidFirestoreId(splitId)) return;
+    if (!isValidRecordId(splitId)) return;
     const safeParticipants = sanitizeSplitParticipants(participants);
     if (safeParticipants.length === 0) {
       throw new Error('Split must keep at least one participant.');
     }
     const path = `users/${uid}/splits/${splitId}`;
     try {
-      await updateDoc(doc(db, 'users', uid, 'splits', splitId), {
+      await updateDoc(doc('users', uid, 'splits', splitId), {
         participants: safeParticipants,
       });
     } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, path);
+      handleDatabaseError(error, OperationType.UPDATE, path);
     }
   },
 
   async deleteSplit(uid: string, splitId: string): Promise<void> {
-    if (!isValidFirestoreId(splitId)) return;
+    if (!isValidRecordId(splitId)) return;
     const path = `users/${uid}/splits/${splitId}`;
     try {
-      await deleteDoc(doc(db, 'users', uid, 'splits', splitId));
+      await deleteDoc(doc('users', uid, 'splits', splitId));
     } catch (error) {
-      handleFirestoreError(error, OperationType.DELETE, path);
+      handleDatabaseError(error, OperationType.DELETE, path);
     }
   },
 
@@ -472,7 +469,7 @@ export const financeRepository = {
     onError?: (err: Error) => void
   ): Unsubscribe {
     const path = `users/${uid}/netWorthItems`;
-    const q = query(collection(db, 'users', uid, 'netWorthItems'), limit(100));
+    const q = query(collection('users', uid, 'netWorthItems'), limit(100));
     return onSnapshot(
       q,
       (snap) => {
@@ -502,7 +499,7 @@ export const financeRepository = {
       note: string;
     }
   ): Promise<void> {
-    const id = input.id && isValidFirestoreId(input.id) ? input.id : generateId();
+    const id = input.id && isValidRecordId(input.id) ? input.id : generateId();
     const path = `users/${uid}/netWorthItems/${id}`;
     const safeKind: NetWorthKind = input.kind === 'LIABILITY' ? 'LIABILITY' : 'ASSET';
     const safeCategory: NetWorthCategory = VALID_NET_WORTH_CATEGORIES.includes(input.category)
@@ -527,9 +524,9 @@ export const financeRepository = {
       updatedAt: serverTimestamp(),
     };
     try {
-      await setDoc(doc(db, 'users', uid, 'netWorthItems', id), payload);
+      await setDoc(doc('users', uid, 'netWorthItems', id), payload);
     } catch (error) {
-      handleFirestoreError(error, OperationType.CREATE, path);
+      handleDatabaseError(error, OperationType.CREATE, path);
     }
   },
 
@@ -545,7 +542,7 @@ export const financeRepository = {
       note: string;
     }
   ): Promise<void> {
-    if (!isValidFirestoreId(itemId)) return;
+    if (!isValidRecordId(itemId)) return;
     const path = `users/${uid}/netWorthItems/${itemId}`;
     const safeKind: NetWorthKind = input.kind === 'LIABILITY' ? 'LIABILITY' : 'ASSET';
     const safeCategory: NetWorthCategory = VALID_NET_WORTH_CATEGORIES.includes(input.category)
@@ -559,7 +556,7 @@ export const financeRepository = {
       label: safeKind === 'ASSET' ? 'Asset value' : 'Liability balance',
     });
     try {
-      await updateDoc(doc(db, 'users', uid, 'netWorthItems', itemId), {
+      await updateDoc(doc('users', uid, 'netWorthItems', itemId), {
         kind: safeKind,
         category: safeCategory,
         title: clampStr(input.title, 40) || (safeKind === 'ASSET' ? 'Asset' : 'Liability'),
@@ -569,17 +566,17 @@ export const financeRepository = {
         updatedAt: serverTimestamp(),
       });
     } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, path);
+      handleDatabaseError(error, OperationType.UPDATE, path);
     }
   },
 
   async deleteNetWorthItem(uid: string, itemId: string): Promise<void> {
-    if (!isValidFirestoreId(itemId)) return;
+    if (!isValidRecordId(itemId)) return;
     const path = `users/${uid}/netWorthItems/${itemId}`;
     try {
-      await deleteDoc(doc(db, 'users', uid, 'netWorthItems', itemId));
+      await deleteDoc(doc('users', uid, 'netWorthItems', itemId));
     } catch (error) {
-      handleFirestoreError(error, OperationType.DELETE, path);
+      handleDatabaseError(error, OperationType.DELETE, path);
     }
   },
 };

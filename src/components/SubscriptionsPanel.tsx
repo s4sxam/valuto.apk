@@ -13,7 +13,7 @@ import {
   computeSubscriptionOverview,
   SUBSCRIPTION_PRESETS,
 } from '../domain/subscriptions';
-import { formatFirestoreActionError } from '../utils/firestoreSanitizers';
+import { formatDatabaseActionError } from '../utils/dataSanitizers';
 import { formatRupees, sanitizeNumericInput } from '../utils/formatters';
 import { AnimatedNumber } from './AnimatedNumber';
 import { CategoryIconBox } from './CategoryIcon';
@@ -120,7 +120,7 @@ export const SubscriptionsPanel: React.FC = () => {
       setShowAdd(false);
     } catch (err) {
       showToast(
-        formatFirestoreActionError(err, 'Could not add subscription.'),
+        formatDatabaseActionError(err, 'Could not add subscription.'),
         'warning'
       );
     } finally {
@@ -388,7 +388,7 @@ export const SubscriptionsPanel: React.FC = () => {
                     onClick={() =>
                       void toggleReminderPaid(item.reminder, true).catch((err) =>
                         showToast(
-                          formatFirestoreActionError(err, 'Could not mark paid.'),
+                          formatDatabaseActionError(err, 'Could not mark paid.'),
                           'warning'
                         )
                       )
