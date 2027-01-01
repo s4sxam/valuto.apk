@@ -84,6 +84,9 @@ const inFlightProfileEnsures = new Map<string, Promise<UserProfile>>();
 
 export const authRepository = {
   async signInWithGoogle(): Promise<GoogleSignInOutcome> {
+    let stage: 'native-google' | 'firebase-auth' | 'profile-sync' = isNativeApp()
+      ? 'native-google'
+      : 'firebase-auth';
     try {
       let user: User;
       if (isNativeApp()) {
@@ -93,9 +96,10 @@ export const authRepository = {
           return {
             status: 'error',
             message:
-              'Google Sign-In did not return a token. Ensure com.vaulto.budget and its SHA-1 fingerprint are added in Firebase Console.',
+              'Google Sign-In did not return a token. Ensure com.vaulto.budget and the APK SHA-1 fingerprint are registered in Firebase Console.',
           };
         }
+        stage = 'firebase-auth';
         const credential = GoogleAuthProvider.credential(idToken);
         const result = await signInWithCredential(auth, credential);
         user = result.user;
@@ -103,6 +107,7 @@ export const authRepository = {
         const result = await signInWithPopup(auth, googleProvider);
         user = result.user;
       }
+      stage = 'profile-sync';
       await this.ensureUserProfile(user);
       return { status: 'success', user };
     } catch (error: unknown) {
@@ -112,11 +117,17 @@ export const authRepository = {
           : '';
       const rawMessage =
         error instanceof Error ? error.message : String(error ?? '');
-      if (
-        code === 'auth/popup-closed-by-user' ||
-        code === 'auth/cancelled-popup-request' ||
-        /cancel(l)?ed|GetCredentialCancellationException/i.test(rawMessage)
-      ) {
+      const isReauthFailure = /Account reauth failed|\[16\]/i.test(rawMessage);
+      const isUserCancel =
+        !isReauthFailure &&
+        (code === 'auth/popup-closed-by-user' ||
+          code === 'auth/cancelled-popup-request' ||
+          code === 'SIGN_IN_CANCELED' ||
+          /Cancelled by user|activity is cancelled by the user|The user canceled the sign-in flow/i.test(
+            rawMessage
+          ) ||
+          (!isNativeApp() && /cancel(l)?ed/i.test(rawMessage)));
+      if (isUserCancel) {
         return { status: 'cancelled' };
       }
       if (code === 'auth/popup-blocked') {
@@ -131,11 +142,25 @@ export const authRepository = {
           message: 'This domain is not authorized for Google Sign-In in Firebase Console.',
         };
       }
-      if (isNativeApp() && /NoCredentialException|10:|DEVELOPER_ERROR|12500/i.test(rawMessage)) {
+      if (
+        isNativeApp() &&
+        stage === 'native-google' &&
+        (code === 'CREDENTIAL_NOT_AVAILABLE' ||
+          isReauthFailure ||
+          /NoCredentialException|No credentials available|10:|DEVELOPER_ERROR|12500|28434|28444|Cannot find a matching credential|caller is not authorized|misconfigured/i.test(
+            rawMessage
+          ))
+      ) {
+        const detail = [code, rawMessage].filter(Boolean).join(': ').slice(0, 140);
         return {
           status: 'error',
-          message:
-            'Android Google Sign-In is not configured yet. Add package com.vaulto.budget and the APK SHA-1 fingerprint in Firebase Console.',
+          message: `Android Google Sign-In needs Firebase setup: add package com.vaulto.budget with this APK's SHA-1 fingerprint and google-services.json. (${detail || 'config error'})`,
+        };
+      }
+      if (code === 'auth/network-request-failed') {
+        return {
+          status: 'error',
+          message: 'Could not reach Google/Firebase Auth servers. Please check your connection and try again.',
         };
       }
       if (error instanceof Error && error.message.includes('verify your email')) {
@@ -144,7 +169,14 @@ export const authRepository = {
           message: error.message,
         };
       }
-      console.error('Google Sign-In failed:', error);
+      console.error(`Google Sign-In failed at ${stage}:`, error);
+      if (isNativeApp()) {
+        const detail = [code, rawMessage].filter(Boolean).join(': ').slice(0, 140);
+        return {
+          status: 'error',
+          message: `Sign-in failed (${stage})${detail ? `: ${detail}` : '. Please try again.'}`,
+        };
+      }
       return {
         status: 'error',
         message: 'Sign-in failed. Please try again.',

@@ -109,7 +109,33 @@ jobs:
           if [ -n "$GOOGLE_SERVICES_JSON" ]; then
             echo "Writing android/app/google-services.json from GOOGLE_SERVICES_JSON secret"
             printf '%s' "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
+            python3 - <<'PY'
+          import json
+          from xml.sax.saxutils import escape
+
+          with open('android/app/google-services.json', 'r', encoding='utf-8') as f:
+              gs = json.load(f)
+          has_web_client = any(
+              c.get('client_type') == 3
+              for client in gs.get('client', [])
+              for c in client.get('oauth_client', [])
+          )
+          if not has_web_client:
+              with open('firebase-applet-config.json', 'r', encoding='utf-8') as f:
+                  cfg = json.load(f)
+              web_id = cfg.get('oAuthClientId', '')
+              if web_id:
+                  print('WARNING: google-services.json lacks a client_type=3 web OAuth client; injecting default_web_client_id fallback.')
+                  with open('android/app/src/main/res/values/firebase_web_client.xml', 'w', encoding='utf-8') as out:
+                      out.write(
+                          '<?xml version="1.0" encoding="utf-8"?>\n'
+                          '<resources>\n'
+                          f'    <string name="default_web_client_id" translatable="false">{escape(str(web_id))}</string>\n'
+                          '</resources>\n'
+                      )
+          PY
           elif [ ! -f android/app/google-services.json ]; then
+            echo "::warning::GOOGLE_SERVICES_JSON secret is not set. Native Android Google Sign-In requires com.vaulto.budget + SHA-1 registered in Firebase Console."
             echo "Generating fallback android/app/src/main/res/values/firebase_config.xml from firebase-applet-config.json"
             python3 - <<'PY'
           import json
@@ -205,6 +231,18 @@ jobs:
               splash.save(splash_path, 'PNG')
           print('Generated Vaulto launcher icons and splash screens successfully.')
           PY
+
+      - name: Restore fixed debug keystore (if configured)
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            mkdir -p "$HOME/.android"
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$HOME/.android/debug.keystore"
+            echo "Restored fixed debug keystore so APK SHA-1 stays consistent."
+          else
+            echo "::warning::ANDROID_KEYSTORE_BASE64 is not set. GitHub will generate a new debug SHA-1 every run, which breaks Google Sign-In on rebuilds until you re-register the new SHA-1 in Firebase Console."
+          fi
 
       - name: Configure Android SDK path & Gradle memory
         run: |

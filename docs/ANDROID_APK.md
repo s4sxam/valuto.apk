@@ -32,12 +32,13 @@ The compiled APK is saved at `android/app/build/outputs/apk/debug/app-debug.apk`
 
 Vaulto uses native Android Google Sign-In (`@capacitor-firebase/authentication`) inside the APK so it never opens a broken browser popup. To authorize your APK with Google/Firebase:
 
-1. Open the finished GitHub Actions build log and copy the **`SHA1:`** fingerprint printed by the **Print debug APK SHA-1 fingerprint** step (note: GitHub generates a fresh debug keystore per run unless you use a fixed keystore).
-2. In **Firebase Console** (`lexical-yardage-p61wv`) → **Project Settings → Your apps → Add app → Android**:
+1. Create a reusable debug keystore once (or copy your existing `~/.android/debug.keystore`), encode it with `base64 -w0 debug.keystore`, and save it as a GitHub Repository Secret named **`ANDROID_KEYSTORE_BASE64`** so the SHA-1 fingerprint stays identical on every rebuild.
+2. Print or copy its **`SHA1:`** fingerprint (the workflow also prints it in the **Print debug APK SHA-1 fingerprint** step).
+3. In **Firebase Console** (`lexical-yardage-p61wv`) → **Project Settings → Your apps → Add app → Android**:
    - Package name: `com.vaulto.budget`
    - Paste your **SHA-1** fingerprint.
-3. Download **`google-services.json`** and add its full contents as a GitHub Repository Secret named **`GOOGLE_SERVICES_JSON`** (**Settings → Secrets and variables → Actions → New repository secret**).
-4. Re-run **Build Android APK**. The workflow writes `android/app/google-services.json` automatically.
+4. Download **`google-services.json`** and add its full contents as a GitHub Repository Secret named **`GOOGLE_SERVICES_JSON`** (**Settings → Secrets and variables → Actions → New repository secret**).
+5. Re-run **Build Android APK**. The workflow restores the keystore and writes `android/app/google-services.json` automatically.
 
 ## Keeping the APK in Sync with Website Updates
 
