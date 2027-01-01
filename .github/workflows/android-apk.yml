@@ -47,10 +47,31 @@ jobs:
             exit 1
           fi
           echo "Using sdkmanager: $SDKMANAGER"
-          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses > /dev/null 2>&1 || true
-          "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install "platform-tools" "platforms;android-37"
+          set +o pipefail
+          yes 2>/dev/null | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses > /dev/null 2>&1 || true
+          set -o pipefail
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install "platform-tools"
+          PLATFORM_PKG=$("$SDKMANAGER" --sdk_root="$SDK_ROOT" --list --channel=0 2>/dev/null | awk '{print $1}' | grep -E '^platforms;android-37(\.[0-9]+)?$' | sort -V | tail -n 1 || true)
+          if [ -z "$PLATFORM_PKG" ]; then
+            PLATFORM_PKG=$("$SDKMANAGER" --sdk_root="$SDK_ROOT" --list --channel=1 2>/dev/null | awk '{print $1}' | grep -E '^platforms;android-37(\.[0-9]+)?$' | sort -V | tail -n 1 || true)
+          fi
+          if [ -n "$PLATFORM_PKG" ]; then
+            echo "Installing detected platform package: $PLATFORM_PKG"
+            "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install "$PLATFORM_PKG"
+          else
+            echo "Available Android 35+ platforms from sdkmanager:"
+            "$SDKMANAGER" --sdk_root="$SDK_ROOT" --list --channel=0 2>/dev/null | awk '{print $1}' | grep -E '^platforms;android-3[5-9]' | sort -u || true
+            echo "Letting Gradle/AGP resolve the required SDK platform automatically."
+          fi
+          BUILD_TOOLS_PKG=$("$SDKMANAGER" --sdk_root="$SDK_ROOT" --list --channel=0 2>/dev/null | awk '{print $1}' | grep -E '^build-tools;37\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)
+          if [ -n "$BUILD_TOOLS_PKG" ]; then
+            echo "Installing detected build-tools package: $BUILD_TOOLS_PKG"
+            "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install "$BUILD_TOOLS_PKG"
+          fi
           echo "Installed SDK platforms:"
-          ls -1 "$SDK_ROOT/platforms"
+          ls -1 "$SDK_ROOT/platforms" || true
+          echo "Installed build-tools:"
+          ls -1 "$SDK_ROOT/build-tools" || true
 
       - name: Install dependencies
         run: |
@@ -77,9 +98,9 @@ jobs:
         run: |
           echo "sdk.dir=$ANDROID_HOME" > android/local.properties
           if grep -q '^org.gradle.jvmargs=' android/gradle.properties; then
-            sed -i 's/^org.gradle.jvmargs=.*/org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8/' android/gradle.properties
+            sed -i 's/^org.gradle.jvmargs=.*/org.gradle.jvmargs=-Xmx3072m -Dfile.encoding=UTF-8/' android/gradle.properties
           else
-            echo 'org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8' >> android/gradle.properties
+            echo 'org.gradle.jvmargs=-Xmx3072m -Dfile.encoding=UTF-8' >> android/gradle.properties
           fi
 
       - name: Build debug APK with Gradle
