@@ -13,7 +13,7 @@ No Android Studio install required on your computer:
 
 ## Option 2: Build Locally with Android Studio
 
-Requires Node.js 22+, Java 21, and Android Studio / Android SDK:
+Requires Node.js 24+, Java 21, and Android Studio / Android SDK (API 37):
 
 ```bash
 npm install

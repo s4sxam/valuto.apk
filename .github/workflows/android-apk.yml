@@ -8,7 +8,9 @@ on:
       - 'src/**'
       - 'public/**'
       - 'index.html'
-      - 'capacitor.config.ts'
+      - 'capacitor.config.json'
+      - 'vite.config.ts'
+      - 'tsconfig*.json'
       - 'package.json'
       - '.github/workflows/android-apk.yml'
 
@@ -18,14 +20,15 @@ permissions:
 jobs:
   build-apk:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 22
+      - name: Setup Node.js 24
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
 
       - name: Setup Java 21 (Temurin)
         uses: actions/setup-java@v4
@@ -33,11 +36,28 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Accept Android SDK licenses & install API 37
+        run: |
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager --install "platform-tools" "platforms;android-37"
+          echo "Installed SDK platforms:"
+          ls -1 "$ANDROID_HOME/platforms"
+
       - name: Install dependencies
-        run: npm ci || npm install --no-audit --no-fund
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci --no-audit --no-fund
+          else
+            npm install --no-audit --no-fund
+          fi
 
       - name: Build production web app
-        run: npm run build
+        run: |
+          npm run build
+          test -f dist/index.html
 
       - name: Add or sync Capacitor Android platform
         run: |
@@ -45,21 +65,34 @@ jobs:
             npx cap add android
           fi
           npx cap sync android
+          test -f android/app/src/main/assets/public/index.html
 
-      - name: Make Gradle wrapper executable & build debug APK
+      - name: Configure Android SDK path & Gradle memory
+        run: |
+          echo "sdk.dir=$ANDROID_HOME" > android/local.properties
+          if grep -q '^org.gradle.jvmargs=' android/gradle.properties; then
+            sed -i 's/^org.gradle.jvmargs=.*/org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8/' android/gradle.properties
+          else
+            echo 'org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8' >> android/gradle.properties
+          fi
+
+      - name: Build debug APK with Gradle
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew assembleDebug --no-daemon --stacktrace
 
-      - name: Rename APK artifact
+      - name: Prepare APK artifact
         run: |
+          test -f android/app/build/outputs/apk/debug/app-debug.apk
           mkdir -p apk-output
           cp android/app/build/outputs/apk/debug/app-debug.apk apk-output/Vaulto-debug.apk
+          ls -lh apk-output/Vaulto-debug.apk
 
       - name: Upload Vaulto Android APK
         uses: actions/upload-artifact@v4
         with:
           name: Vaulto-Android-APK
           path: apk-output/Vaulto-debug.apk
+          if-no-files-found: error
           retention-days: 30
