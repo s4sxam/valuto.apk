@@ -1,4 +1,11 @@
-import { signInWithPopup, signOut as firebaseSignOut, User } from 'firebase/auth';
+import { FirebaseAuthentication } from '@capacitor-firebase/authentication';
+import {
+  GoogleAuthProvider,
+  signInWithCredential,
+  signInWithPopup,
+  signOut as firebaseSignOut,
+  User,
+} from 'firebase/auth';
 import {
   doc,
   getDoc,
@@ -18,6 +25,7 @@ import {
   normalizeUsernameInput,
   sanitizePhotoUrl,
 } from '../utils/firestoreSanitizers';
+import { isNativeApp } from '../utils/nativeApp';
 
 const PROFILE_AVATARS = [
   'avatar:father',
@@ -77,8 +85,24 @@ const inFlightProfileEnsures = new Map<string, Promise<UserProfile>>();
 export const authRepository = {
   async signInWithGoogle(): Promise<GoogleSignInOutcome> {
     try {
-      const result = await signInWithPopup(auth, googleProvider);
-      const user = result.user;
+      let user: User;
+      if (isNativeApp()) {
+        const nativeResult = await FirebaseAuthentication.signInWithGoogle();
+        const idToken = nativeResult.credential?.idToken;
+        if (!idToken) {
+          return {
+            status: 'error',
+            message:
+              'Google Sign-In did not return a token. Ensure com.vaulto.budget and its SHA-1 fingerprint are added in Firebase Console.',
+          };
+        }
+        const credential = GoogleAuthProvider.credential(idToken);
+        const result = await signInWithCredential(auth, credential);
+        user = result.user;
+      } else {
+        const result = await signInWithPopup(auth, googleProvider);
+        user = result.user;
+      }
       await this.ensureUserProfile(user);
       return { status: 'success', user };
     } catch (error: unknown) {
@@ -86,9 +110,12 @@ export const authRepository = {
         typeof error === 'object' && error !== null && 'code' in error
           ? String((error as { code?: unknown }).code)
           : '';
+      const rawMessage =
+        error instanceof Error ? error.message : String(error ?? '');
       if (
         code === 'auth/popup-closed-by-user' ||
-        code === 'auth/cancelled-popup-request'
+        code === 'auth/cancelled-popup-request' ||
+        /cancel(l)?ed|GetCredentialCancellationException/i.test(rawMessage)
       ) {
         return { status: 'cancelled' };
       }
@@ -102,6 +129,13 @@ export const authRepository = {
         return {
           status: 'error',
           message: 'This domain is not authorized for Google Sign-In in Firebase Console.',
+        };
+      }
+      if (isNativeApp() && /NoCredentialException|10:|DEVELOPER_ERROR|12500/i.test(rawMessage)) {
+        return {
+          status: 'error',
+          message:
+            'Android Google Sign-In is not configured yet. Add package com.vaulto.budget and the APK SHA-1 fingerprint in Firebase Console.',
         };
       }
       if (error instanceof Error && error.message.includes('verify your email')) {
@@ -417,6 +451,13 @@ export const authRepository = {
   },
 
   async signOut(): Promise<void> {
+    if (isNativeApp()) {
+      try {
+        await FirebaseAuthentication.signOut();
+      } catch {
+        // ignore native sign-out error and still clear web auth state
+      }
+    }
     await firebaseSignOut(auth);
   },
 };

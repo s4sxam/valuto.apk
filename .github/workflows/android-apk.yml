@@ -94,6 +94,118 @@ jobs:
           npx cap sync android
           test -f android/app/src/main/assets/public/index.html
 
+      - name: Configure native Google Auth, Firebase resources & Vaulto launcher icons
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          # 1. Enable Google Sign-In dependencies in @capacitor-firebase/authentication
+          if ! grep -q 'rgcfaIncludeGoogle' android/variables.gradle; then
+            sed -i '/^ext {/a\    rgcfaIncludeGoogle = true' android/variables.gradle
+          else
+            sed -i 's/rgcfaIncludeGoogle = .*/rgcfaIncludeGoogle = true/' android/variables.gradle
+          fi
+
+          # 2. Provide google-services.json from secret, or generate fallback Firebase XML resources
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            echo "Writing android/app/google-services.json from GOOGLE_SERVICES_JSON secret"
+            printf '%s' "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
+          elif [ ! -f android/app/google-services.json ]; then
+            echo "Generating fallback android/app/src/main/res/values/firebase_config.xml from firebase-applet-config.json"
+            python3 - <<'PY'
+          import json
+          from xml.sax.saxutils import escape
+
+          with open('firebase-applet-config.json', 'r', encoding='utf-8') as f:
+              cfg = json.load(f)
+
+          entries = [
+              ('default_web_client_id', cfg.get('oAuthClientId', '')),
+              ('google_api_key', cfg.get('apiKey', '')),
+              ('google_app_id', cfg.get('appId', '')),
+              ('project_id', cfg.get('projectId', '')),
+              ('gcm_defaultSenderId', cfg.get('messagingSenderId', '')),
+              ('google_storage_bucket', cfg.get('storageBucket', '')),
+          ]
+          lines = ['<?xml version="1.0" encoding="utf-8"?>', '<resources>']
+          for name, val in entries:
+              if val:
+                  lines.append(f'    <string name="{name}" translatable="false">{escape(str(val))}</string>')
+          lines.append('</resources>')
+          with open('android/app/src/main/res/values/firebase_config.xml', 'w', encoding='utf-8') as out:
+              out.write('\n'.join(lines) + '\n')
+          PY
+          fi
+
+          # 3. Replace default Capacitor launcher icons and splash screens with Vaulto's real logo
+          python3 -c "import PIL" 2>/dev/null || python3 -m pip install -q pillow
+          python3 - <<'PY'
+          import glob, os
+          from PIL import Image, ImageDraw
+
+          src_path = 'public/pwa-512x512.png'
+          if not os.path.exists(src_path):
+              src_path = 'public/icon.png'
+          logo = Image.open(src_path).convert('RGBA')
+
+          bg_hex = '#141527'
+          bg_rgba = (20, 21, 39, 255)
+
+          launcher_sizes = {
+              'mipmap-mdpi': 48,
+              'mipmap-hdpi': 72,
+              'mipmap-xhdpi': 96,
+              'mipmap-xxhdpi': 144,
+              'mipmap-xxxhdpi': 192,
+          }
+          fg_sizes = {
+              'mipmap-mdpi': 108,
+              'mipmap-hdpi': 162,
+              'mipmap-xhdpi': 216,
+              'mipmap-xxhdpi': 324,
+              'mipmap-xxxhdpi': 432,
+          }
+
+          for folder, size in launcher_sizes.items():
+              out_dir = os.path.join('android/app/src/main/res', folder)
+              os.makedirs(out_dir, exist_ok=True)
+              icon = logo.resize((size, size), Image.Resampling.LANCZOS)
+              icon.save(os.path.join(out_dir, 'ic_launcher.png'), 'PNG')
+
+              mask = Image.new('L', (size, size), 0)
+              ImageDraw.Draw(mask).ellipse((0, 0, size - 1, size - 1), fill=255)
+              round_icon = Image.new('RGBA', (size, size), (0, 0, 0, 0))
+              round_icon.paste(icon, (0, 0), mask)
+              round_icon.save(os.path.join(out_dir, 'ic_launcher_round.png'), 'PNG')
+
+          for folder, size in fg_sizes.items():
+              out_dir = os.path.join('android/app/src/main/res', folder)
+              os.makedirs(out_dir, exist_ok=True)
+              canvas = Image.new('RGBA', (size, size), (0, 0, 0, 0))
+              inner = int(size * 0.66)
+              resized = logo.resize((inner, inner), Image.Resampling.LANCZOS)
+              offset = (size - inner) // 2
+              canvas.paste(resized, (offset, offset), resized)
+              canvas.save(os.path.join(out_dir, 'ic_launcher_foreground.png'), 'PNG')
+
+          with open('android/app/src/main/res/values/ic_launcher_background.xml', 'w', encoding='utf-8') as f:
+              f.write(
+                  '<?xml version="1.0" encoding="utf-8"?>\n'
+                  '<resources>\n'
+                  f'    <color name="ic_launcher_background">{bg_hex}</color>\n'
+                  '</resources>\n'
+              )
+
+          for splash_path in glob.glob('android/app/src/main/res/drawable*/splash.png'):
+              with Image.open(splash_path) as existing:
+                  w, h = existing.size
+              splash = Image.new('RGBA', (w, h), bg_rgba)
+              mark = int(min(w, h) * 0.34)
+              resized = logo.resize((mark, mark), Image.Resampling.LANCZOS)
+              splash.paste(resized, ((w - mark) // 2, (h - mark) // 2), resized)
+              splash.save(splash_path, 'PNG')
+          print('Generated Vaulto launcher icons and splash screens successfully.')
+          PY
+
       - name: Configure Android SDK path & Gradle memory
         run: |
           echo "sdk.dir=$ANDROID_HOME" > android/local.properties
@@ -108,6 +220,12 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Print debug APK SHA-1 fingerprint (for Firebase Console)
+        run: |
+          if [ -f "$HOME/.android/debug.keystore" ]; then
+            keytool -list -v -keystore "$HOME/.android/debug.keystore" -alias androiddebugkey -storepass android -keypass android | grep -E "SHA1:|SHA256:" || true
+          fi
 
       - name: Prepare APK artifact
         run: |

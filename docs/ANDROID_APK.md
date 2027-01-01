@@ -1,6 +1,6 @@
 # Building the Vaulto Carbon-Copy Android APK
 
-Vaulto uses **Capacitor** to package the exact same production React + Vite build (`dist/`) into a native Android APK—so every screen, chart, animation, Spend Test folder, Monthly/Yearly Wrapped deck, calculator, and Firebase rule works identically to the website.
+Vaulto uses **Capacitor 9** to package the exact same production React + Vite build (`dist/`) into a native Android APK—so every screen, chart, animation, Spend Test folder, Monthly/Yearly Wrapped deck, calculator, and Firebase rule works identically to the website.
 
 ## Option 1: One-Click Cloud Build (GitHub Actions)
 
@@ -10,6 +10,8 @@ No Android Studio install required on your computer:
 2. Open the **Actions** tab → select **Build Android APK** (it runs automatically on push or click **Run workflow**).
 3. When it finishes, download **`Vaulto-Android-APK`** from the run's **Artifacts** section.
 4. Unzip it to get **`Vaulto-debug.apk`**, transfer it to your Android phone, and install it.
+
+The workflow automatically replaces the default Capacitor launcher icon and splash screen with Vaulto's real logo from `public/pwa-512x512.png`.
 
 ## Option 2: Build Locally with Android Studio
 
@@ -26,15 +28,16 @@ npx cap open android
 In Android Studio, go to **Build → Build Bundle(s) / APK(s) → Build APK(s)**.
 The compiled APK is saved at `android/app/build/outputs/apk/debug/app-debug.apk`.
 
-## Important Note on Google Sign-In Inside Android
+## Enabling Google Sign-In Inside the Android APK
 
-Google blocks standard browser sign-in popups inside plain Android WebViews (`disallowed_useragent`). To enable seamless Google Sign-In inside the native APK:
+Vaulto uses native Android Google Sign-In (`@capacitor-firebase/authentication`) inside the APK so it never opens a broken browser popup. To authorize your APK with Google/Firebase:
 
-1. Add the Android app (`com.vaulto.budget`) in your Firebase project (`lexical-yardage-p61wv`) along with your debug/release **SHA-1** fingerprint.
-2. Download `google-services.json` into `android/app/`.
-3. Wire `@codetrix-studio/capacitor-google-auth` (or `@capawesome/capacitor-firebase-authentication`) to pass the native Google ID token to Firebase `signInWithCredential`.
-
-For instant zero-setup install directly from Chrome on Android with Google Sign-In already working out of the box, you can also open the live site in Chrome and tap **Install App** (PWA) or wrap it as a Trusted Web Activity (TWA) via Bubblewrap.
+1. Open the finished GitHub Actions build log and copy the **`SHA1:`** fingerprint printed by the **Print debug APK SHA-1 fingerprint** step (note: GitHub generates a fresh debug keystore per run unless you use a fixed keystore).
+2. In **Firebase Console** (`lexical-yardage-p61wv`) → **Project Settings → Your apps → Add app → Android**:
+   - Package name: `com.vaulto.budget`
+   - Paste your **SHA-1** fingerprint.
+3. Download **`google-services.json`** and add its full contents as a GitHub Repository Secret named **`GOOGLE_SERVICES_JSON`** (**Settings → Secrets and variables → Actions → New repository secret**).
+4. Re-run **Build Android APK**. The workflow writes `android/app/google-services.json` automatically.
 
 ## Keeping the APK in Sync with Website Updates
 
