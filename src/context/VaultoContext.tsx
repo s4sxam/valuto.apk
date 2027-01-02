@@ -1509,17 +1509,21 @@ export const VaultoProvider: React.FC<{ children: React.ReactNode }> = ({
     ) => {
       const safeSpentAt = sanitizeEpochMs(spentAt);
       const d = new Date(safeSpentAt);
-      await budgetRepository.updateExpense(expense.id, {
-        categoryId: category.id,
-        categoryName: category.name,
-        categoryEmoji: category.emoji,
-        amount,
-        note: note.trim(),
-        month: d.getMonth() + 1,
-        year: d.getFullYear(),
-        spentAt: safeSpentAt,
-        paymentMethod,
-      });
+      await budgetRepository.updateExpense(
+        expense.id,
+        {
+          categoryId: category.id,
+          categoryName: category.name,
+          categoryEmoji: category.emoji,
+          amount,
+          note: note.trim(),
+          month: d.getMonth() + 1,
+          year: d.getFullYear(),
+          spentAt: safeSpentAt,
+          paymentMethod,
+        },
+        { spaceType: expense.spaceType, uid: expense.userId }
+      );
       playSuccess();
       showToast('Expense updated');
     },
@@ -1531,7 +1535,10 @@ export const VaultoProvider: React.FC<{ children: React.ReactNode }> = ({
       const target =
         expenses.find((e) => e.id === id) ??
         familyExpenses.find((e) => e.id === id);
-      await budgetRepository.deleteExpense(id);
+      await budgetRepository.deleteExpense(
+        id,
+        target ? { spaceType: target.spaceType, uid: target.userId } : undefined
+      );
       playDelete();
       if (target) {
         showToast('Expense removed', 'info', {

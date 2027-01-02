@@ -1,16 +1,7 @@
 import {
-  collection,
-  deleteDoc,
   doc,
-  limit,
-  onSnapshot,
-  query,
-  serverTimestamp,
   setDoc,
-  timestampMs,
-  Unsubscribe,
-  updateDoc,
-  writeBatch,
+  type Unsubscribe,
 } from '../supabase/documents';
 import { handleDatabaseError, OperationType } from '../supabase/errors';
 import { buildExpenseWritePayload, type NewExpenseInput } from './budgetRepository';
@@ -32,27 +23,11 @@ import {
   sanitizeEpochMs,
 } from '../utils/dataSanitizers';
 import { generateId } from '../utils/formatters';
-
-function toEpochMs(value: unknown): number {
-  return timestampMs(value) ?? Date.now();
-}
-
-function forwardSnapshotError(
-  error: unknown,
-  op: OperationType,
-  path: string,
-  onError?: (err: Error) => void
-): void {
-  try {
-    handleDatabaseError(error, op, path);
-  } catch (err) {
-    if (onError && err instanceof Error) {
-      onError(err);
-    } else {
-      throw err;
-    }
-  }
-}
+import {
+  buildPersonalExpenseFromPayload,
+  mutatePersonalCollection,
+  subscribePersonalCollection,
+} from './personalLocalStore';
 
 function sanitizeFrequency(freq: ReminderFrequency): ReminderFrequency {
   return freq === 'WEEKLY' || freq === 'ONCE' ? freq : 'MONTHLY';
@@ -62,75 +37,15 @@ function sanitizePriority(prio: PlanPriority): PlanPriority {
   return prio === 'HIGH' || prio === 'LOW' ? prio : 'MEDIUM';
 }
 
-function mapReminder(id: string, data: Record<string, unknown>): Reminder {
-  const freq = data.frequency;
-  const validFreq: ReminderFrequency =
-    freq === 'WEEKLY' || freq === 'ONCE' ? freq : 'MONTHLY';
-  return {
-    id: typeof data.id === 'string' ? data.id : id,
-    title: typeof data.title === 'string' ? data.title : 'Bill',
-    amount: typeof data.amount === 'number' ? data.amount : 0,
-    dueDay:
-      typeof data.dueDay === 'number'
-        ? Math.min(Math.max(Math.round(data.dueDay), 1), 31)
-        : 1,
-    frequency: validFreq,
-    categoryName:
-      typeof data.categoryName === 'string' ? data.categoryName : 'Bills',
-    categoryEmoji:
-      typeof data.categoryEmoji === 'string' ? data.categoryEmoji : 'icon:bolt',
-    note: typeof data.note === 'string' ? data.note : '',
-    lastPaidMonth:
-      typeof data.lastPaidMonth === 'string' ? data.lastPaidMonth : '',
-    ...(typeof data.dueDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(data.dueDate)
-      ? { dueDate: data.dueDate }
-      : {}),
-    ...(Array.isArray(data.paidOccurrenceKeys)
-      ? {
-          paidOccurrenceKeys: data.paidOccurrenceKeys
-            .filter((k): k is string => typeof k === 'string' && k.length <= 20)
-            .slice(-60),
-        }
-      : {}),
-    ...(Array.isArray(data.skippedOccurrenceKeys)
-      ? {
-          skippedOccurrenceKeys: data.skippedOccurrenceKeys
-            .filter((k): k is string => typeof k === 'string' && k.length <= 20)
-            .slice(-60),
-        }
-      : {}),
-    ...(typeof data.completed === 'boolean' ? { completed: data.completed } : {}),
-    createdAt: toEpochMs(data.createdAt),
-  };
-}
-
-function mapPlan(id: string, data: Record<string, unknown>): FuturePlan {
-  const prio = data.priority;
-  const validPrio: PlanPriority =
-    prio === 'HIGH' || prio === 'LOW' ? prio : 'MEDIUM';
-  return {
-    id: typeof data.id === 'string' ? data.id : id,
-    title: typeof data.title === 'string' ? data.title : 'Goal',
-    targetAmount:
-      typeof data.targetAmount === 'number' ? data.targetAmount : 0,
-    savedAmount: typeof data.savedAmount === 'number' ? data.savedAmount : 0,
-    monthlySave: typeof data.monthlySave === 'number' ? data.monthlySave : 0,
-    priority: validPrio,
-    targetDate: typeof data.targetDate === 'string' ? data.targetDate : '',
-    categoryName:
-      typeof data.categoryName === 'string' ? data.categoryName : 'Shopping',
-    categoryEmoji:
-      typeof data.categoryEmoji === 'string'
-        ? data.categoryEmoji
-        : 'icon:shopping',
-    note: typeof data.note === 'string' ? data.note : '',
-    purchased: Boolean(data.purchased),
-    createdAt: toEpochMs(data.createdAt),
-  };
-}
-
 function sanitizeAccentHex(hex: string): string {
   return /^#[0-9A-Fa-f]{6}$/.test(hex) ? hex : '#1B8A4E';
+}
+
+function sanitizeOccurrenceKeys(raw: readonly string[] | undefined): string[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((k) => typeof k === 'string' && /^[a-zA-Z0-9_-]{1,20}$/.test(k))
+    .slice(-60);
 }
 
 function sanitizeVaultActivityList(raw: unknown): VaultActivity[] {
@@ -139,67 +54,42 @@ function sanitizeVaultActivityList(raw: unknown): VaultActivity[] {
   for (const entry of raw.slice(0, MAX_VAULT_ACTIVITY)) {
     if (!entry || typeof entry !== 'object') continue;
     const obj = entry as Record<string, unknown>;
-    const id = typeof obj.id === 'string' && isValidRecordId(obj.id) ? obj.id : generateId();
+    const id =
+      typeof obj.id === 'string' && isValidRecordId(obj.id) ? obj.id : generateId();
     const type = obj.type === 'WITHDRAW' ? 'WITHDRAW' : 'DEPOSIT';
-    const amount = typeof obj.amount === 'number' && Number.isFinite(obj.amount) && obj.amount > 0
-      ? obj.amount
-      : 0;
+    const amount =
+      typeof obj.amount === 'number' && Number.isFinite(obj.amount) && obj.amount > 0
+        ? obj.amount
+        : 0;
     if (amount <= 0) continue;
     items.push({
       id,
       type,
       amount,
       note: clampStr(typeof obj.note === 'string' ? obj.note : '', 60),
-      createdAt: sanitizeEpochMs(typeof obj.createdAt === 'number' ? obj.createdAt : Date.now()),
+      createdAt: sanitizeEpochMs(
+        typeof obj.createdAt === 'number' ? obj.createdAt : Date.now()
+      ),
     });
   }
   return items;
 }
 
-function mapVault(id: string, data: Record<string, unknown>): SavingsVault {
-  const spaceType = data.spaceType === SpaceType.FAMILY ? SpaceType.FAMILY : SpaceType.PERSONAL;
-  return {
-    id: typeof data.id === 'string' ? data.id : id,
-    title: typeof data.title === 'string' ? data.title : 'Savings Vault',
-    targetAmount: typeof data.targetAmount === 'number' ? data.targetAmount : 0,
-    currentAmount: typeof data.currentAmount === 'number' ? data.currentAmount : 0,
-    monthlyTarget: typeof data.monthlyTarget === 'number' ? data.monthlyTarget : 0,
-    categoryEmoji:
-      typeof data.categoryEmoji === 'string' ? data.categoryEmoji : 'icon:tag',
-    accentColor:
-      typeof data.accentColor === 'string'
-        ? sanitizeAccentHex(data.accentColor)
-        : '#1B8A4E',
-    spaceType,
-    targetDate: typeof data.targetDate === 'string' ? data.targetDate : '',
-    locked: Boolean(data.locked),
-    note: typeof data.note === 'string' ? data.note : '',
-    recentActivity: sanitizeVaultActivityList(data.recentActivity),
-    createdAt: toEpochMs(data.createdAt),
-  };
-}
-
 export const plannerRepository = {
-  // ─── REMINDERS ─────────────────────────────────────────────────────────────
+  // ─── REMINDERS (USER LOCAL STORAGE) ────────────────────────────────────────
 
   subscribeReminders(
     uid: string,
     onData: (reminders: Reminder[]) => void,
     onError?: (err: Error) => void
   ): Unsubscribe {
-    const path = `users/${uid}/reminders`;
-    const q = query(collection('users', uid, 'reminders'), limit(100));
-    return onSnapshot(
-      q,
-      (snap) => {
-        const list = snap.docs
-          .map((d) => mapReminder(d.id, d.data()))
-          .sort((a, b) => a.dueDay - b.dueDay);
-        onData(list);
+    return subscribePersonalCollection(
+      uid,
+      'reminders',
+      (items) => {
+        onData([...items].sort((a, b) => a.dueDay - b.dueDay));
       },
-      (error) => {
-        forwardSnapshotError(error, OperationType.LIST, path, onError);
-      }
+      onError
     );
   },
 
@@ -216,14 +106,13 @@ export const plannerRepository = {
     }
   ): Promise<void> {
     const id = generateId();
-    const path = `users/${uid}/reminders/${id}`;
     const safeAmount = assertValidAmount(input.amount, {
       min: 0.01,
       max: 10_000_000,
       label: 'Reminder amount',
     });
     const safeDay = clampInt(input.dueDay, 1, 31, 1);
-    const payload = {
+    const record: Reminder = {
       id,
       title: clampStr(input.title, 40) || 'Bill Reminder',
       amount: safeAmount,
@@ -233,13 +122,9 @@ export const plannerRepository = {
       categoryEmoji: clampStr(input.categoryEmoji, 16) || 'icon:bolt',
       note: clampStr(input.note, 100),
       lastPaidMonth: '',
-      createdAt: serverTimestamp(),
+      createdAt: Date.now(),
     };
-    try {
-      await setDoc(doc('users', uid, 'reminders', id), payload);
-    } catch (error) {
-      handleDatabaseError(error, OperationType.CREATE, path);
-    }
+    mutatePersonalCollection(uid, 'reminders', (current) => [record, ...current]);
   },
 
   async setReminderPaidMonth(
@@ -248,17 +133,12 @@ export const plannerRepository = {
     monthKey: string
   ): Promise<void> {
     if (!isValidRecordId(reminderId)) return;
-    const path = `users/${uid}/reminders/${reminderId}`;
-    const validKey = /^(([1-9]|1[0-2])-[0-9]{4})?$/.test(monthKey)
-      ? monthKey
-      : '';
-    try {
-      await updateDoc(doc('users', uid, 'reminders', reminderId), {
-        lastPaidMonth: validKey,
-      });
-    } catch (error) {
-      handleDatabaseError(error, OperationType.UPDATE, path);
-    }
+    const validKey = /^(([1-9]|1[0-2])-[0-9]{4})?$/.test(monthKey) ? monthKey : '';
+    mutatePersonalCollection(uid, 'reminders', (current) =>
+      current.map((item) =>
+        item.id === reminderId ? { ...item, lastPaidMonth: validKey } : item
+      )
+    );
   },
 
   async setReminderOccurrenceState(
@@ -272,26 +152,24 @@ export const plannerRepository = {
     }
   ): Promise<void> {
     if (!isValidRecordId(reminderId)) return;
-    const path = `users/${uid}/reminders/${reminderId}`;
     const validLegacyKey = /^(([1-9]|1[0-2])-[0-9]{4})?$/.test(patch.lastPaidMonth)
       ? patch.lastPaidMonth
       : '';
-    const safePaid = patch.paidOccurrenceKeys
-      .filter((k) => typeof k === 'string' && /^[a-zA-Z0-9_-]{1,20}$/.test(k))
-      .slice(-60);
-    const safeSkipped = patch.skippedOccurrenceKeys
-      .filter((k) => typeof k === 'string' && /^[a-zA-Z0-9_-]{1,20}$/.test(k))
-      .slice(-60);
-    try {
-      await updateDoc(doc('users', uid, 'reminders', reminderId), {
-        lastPaidMonth: validLegacyKey,
-        paidOccurrenceKeys: safePaid,
-        skippedOccurrenceKeys: safeSkipped,
-        completed: Boolean(patch.completed),
-      });
-    } catch (error) {
-      handleDatabaseError(error, OperationType.UPDATE, path);
-    }
+    const safePaid = sanitizeOccurrenceKeys(patch.paidOccurrenceKeys);
+    const safeSkipped = sanitizeOccurrenceKeys(patch.skippedOccurrenceKeys);
+    mutatePersonalCollection(uid, 'reminders', (current) =>
+      current.map((item) =>
+        item.id === reminderId
+          ? {
+              ...item,
+              lastPaidMonth: validLegacyKey,
+              paidOccurrenceKeys: safePaid,
+              skippedOccurrenceKeys: safeSkipped,
+              completed: Boolean(patch.completed),
+            }
+          : item
+      )
+    );
   },
 
   async markReminderPaidWithExpense(
@@ -309,26 +187,38 @@ export const plannerRepository = {
     const validLegacyKey = /^(([1-9]|1[0-2])-[0-9]{4})?$/.test(patch.lastPaidMonth)
       ? patch.lastPaidMonth
       : '';
-    const safePaid = patch.paidOccurrenceKeys
-      .filter((k) => typeof k === 'string' && /^[a-zA-Z0-9_-]{1,20}$/.test(k))
-      .slice(-60);
-    const safeSkipped = patch.skippedOccurrenceKeys
-      .filter((k) => typeof k === 'string' && /^[a-zA-Z0-9_-]{1,20}$/.test(k))
-      .slice(-60);
-    const { id: expenseId, payload: expensePayload } = buildExpenseWritePayload(expenseInput);
-    const batch = writeBatch();
-    batch.update(doc('users', uid, 'reminders', reminderId), {
-      lastPaidMonth: validLegacyKey,
-      paidOccurrenceKeys: safePaid,
-      skippedOccurrenceKeys: safeSkipped,
-      completed: Boolean(patch.completed),
-    });
-    batch.set(doc('expenses', expenseId), expensePayload);
-    try {
-      await batch.commit();
-    } catch (error) {
-      handleDatabaseError(error, OperationType.WRITE, `users/${uid}/reminders/${reminderId}+expenses/${expenseId}`);
+    const safePaid = sanitizeOccurrenceKeys(patch.paidOccurrenceKeys);
+    const safeSkipped = sanitizeOccurrenceKeys(patch.skippedOccurrenceKeys);
+    const { id: expenseId, payload: expensePayload } =
+      buildExpenseWritePayload(expenseInput);
+
+    if (expenseInput.spaceType === SpaceType.FAMILY) {
+      try {
+        await setDoc(doc('expenses', expenseId), expensePayload);
+      } catch (error) {
+        handleDatabaseError(error, OperationType.WRITE, `expenses/${expenseId}`);
+      }
+    } else {
+      const localExpense = buildPersonalExpenseFromPayload(expenseId, expensePayload);
+      mutatePersonalCollection(uid, 'expenses', (current) => [
+        localExpense,
+        ...current,
+      ]);
     }
+
+    mutatePersonalCollection(uid, 'reminders', (current) =>
+      current.map((item) =>
+        item.id === reminderId
+          ? {
+              ...item,
+              lastPaidMonth: validLegacyKey,
+              paidOccurrenceKeys: safePaid,
+              skippedOccurrenceKeys: safeSkipped,
+              completed: Boolean(patch.completed),
+            }
+          : item
+      )
+    );
   },
 
   async updateReminder(
@@ -345,65 +235,59 @@ export const plannerRepository = {
     }
   ): Promise<void> {
     if (!isValidRecordId(reminderId)) return;
-    const path = `users/${uid}/reminders/${reminderId}`;
     const safeAmount = assertValidAmount(input.amount, {
       min: 0.01,
       max: 10_000_000,
       label: 'Reminder amount',
     });
     const safeDay = clampInt(input.dueDay, 1, 31, 1);
-    try {
-      await updateDoc(doc('users', uid, 'reminders', reminderId), {
-        title: clampStr(input.title, 40) || 'Bill Reminder',
-        amount: safeAmount,
-        dueDay: safeDay,
-        frequency: sanitizeFrequency(input.frequency),
-        categoryName: clampStr(input.categoryName, 30) || 'Bills',
-        categoryEmoji: clampStr(input.categoryEmoji, 16) || 'icon:bolt',
-        note: clampStr(input.note, 100),
-      });
-    } catch (error) {
-      handleDatabaseError(error, OperationType.UPDATE, path);
-    }
+    mutatePersonalCollection(uid, 'reminders', (current) =>
+      current.map((item) =>
+        item.id === reminderId
+          ? {
+              ...item,
+              title: clampStr(input.title, 40) || 'Bill Reminder',
+              amount: safeAmount,
+              dueDay: safeDay,
+              frequency: sanitizeFrequency(input.frequency),
+              categoryName: clampStr(input.categoryName, 30) || 'Bills',
+              categoryEmoji: clampStr(input.categoryEmoji, 16) || 'icon:bolt',
+              note: clampStr(input.note, 100),
+            }
+          : item
+      )
+    );
   },
 
   async deleteReminder(uid: string, reminderId: string): Promise<void> {
     if (!isValidRecordId(reminderId)) return;
-    const path = `users/${uid}/reminders/${reminderId}`;
-    try {
-      await deleteDoc(doc('users', uid, 'reminders', reminderId));
-    } catch (error) {
-      handleDatabaseError(error, OperationType.DELETE, path);
-    }
+    mutatePersonalCollection(uid, 'reminders', (current) =>
+      current.filter((item) => item.id !== reminderId)
+    );
   },
 
-  // ─── FUTURE BUY PLANS ──────────────────────────────────────────────────────
+  // ─── FUTURE BUY PLANS (USER LOCAL STORAGE) ─────────────────────────────────
 
   subscribePlans(
     uid: string,
     onData: (plans: FuturePlan[]) => void,
     onError?: (err: Error) => void
   ): Unsubscribe {
-    const path = `users/${uid}/plans`;
-    const q = query(collection('users', uid, 'plans'), limit(100));
-    return onSnapshot(
-      q,
-      (snap) => {
-        const list = snap.docs
-          .map((d) => mapPlan(d.id, d.data()))
-          .sort((a, b) => {
-            if (a.purchased !== b.purchased) return a.purchased ? 1 : -1;
-            const rank = { HIGH: 0, MEDIUM: 1, LOW: 2 };
-            if (rank[a.priority] !== rank[b.priority]) {
-              return rank[a.priority] - rank[b.priority];
-            }
-            return b.createdAt - a.createdAt;
-          });
+    return subscribePersonalCollection(
+      uid,
+      'plans',
+      (items) => {
+        const list = [...items].sort((a, b) => {
+          if (a.purchased !== b.purchased) return a.purchased ? 1 : -1;
+          const rank = { HIGH: 0, MEDIUM: 1, LOW: 2 };
+          if (rank[a.priority] !== rank[b.priority]) {
+            return rank[a.priority] - rank[b.priority];
+          }
+          return b.createdAt - a.createdAt;
+        });
         onData(list);
       },
-      (error) => {
-        forwardSnapshotError(error, OperationType.LIST, path, onError);
-      }
+      onError
     );
   },
 
@@ -422,7 +306,6 @@ export const plannerRepository = {
     }
   ): Promise<void> {
     const id = generateId();
-    const path = `users/${uid}/plans/${id}`;
     const safeTarget = assertValidAmount(input.targetAmount, {
       min: 1,
       max: 100_000_000,
@@ -441,7 +324,7 @@ export const plannerRepository = {
     const safeDate = /^[0-9]{4}-(0[1-9]|1[0-2])$/.test(input.targetDate)
       ? input.targetDate
       : '';
-    const payload = {
+    const record: FuturePlan = {
       id,
       title: clampStr(input.title, 40) || 'Future Purchase',
       targetAmount: safeTarget,
@@ -453,13 +336,9 @@ export const plannerRepository = {
       categoryEmoji: clampStr(input.categoryEmoji, 16) || 'icon:shopping',
       note: clampStr(input.note, 100),
       purchased: false,
-      createdAt: serverTimestamp(),
+      createdAt: Date.now(),
     };
-    try {
-      await setDoc(doc('users', uid, 'plans', id), payload);
-    } catch (error) {
-      handleDatabaseError(error, OperationType.CREATE, path);
-    }
+    mutatePersonalCollection(uid, 'plans', (current) => [record, ...current]);
   },
 
   async updatePlanSaved(
@@ -468,19 +347,16 @@ export const plannerRepository = {
     savedAmount: number
   ): Promise<void> {
     if (!isValidRecordId(planId)) return;
-    const path = `users/${uid}/plans/${planId}`;
     const safeSaved = assertValidAmount(savedAmount, {
       min: 0,
       max: 100_000_000,
       label: 'Saved amount',
     });
-    try {
-      await updateDoc(doc('users', uid, 'plans', planId), {
-        savedAmount: safeSaved,
-      });
-    } catch (error) {
-      handleDatabaseError(error, OperationType.UPDATE, path);
-    }
+    mutatePersonalCollection(uid, 'plans', (current) =>
+      current.map((item) =>
+        item.id === planId ? { ...item, savedAmount: safeSaved } : item
+      )
+    );
   },
 
   async markPlanPurchased(
@@ -490,22 +366,25 @@ export const plannerRepository = {
     savedAmount?: number
   ): Promise<void> {
     if (!isValidRecordId(planId)) return;
-    const path = `users/${uid}/plans/${planId}`;
-    const patch: { purchased: boolean; savedAmount?: number } = {
-      purchased: Boolean(purchased),
-    };
-    if (typeof savedAmount === 'number') {
-      patch.savedAmount = assertValidAmount(savedAmount, {
-        min: 0,
-        max: 100_000_000,
-        label: 'Saved amount',
-      });
-    }
-    try {
-      await updateDoc(doc('users', uid, 'plans', planId), patch);
-    } catch (error) {
-      handleDatabaseError(error, OperationType.UPDATE, path);
-    }
+    const nextSaved =
+      typeof savedAmount === 'number'
+        ? assertValidAmount(savedAmount, {
+            min: 0,
+            max: 100_000_000,
+            label: 'Saved amount',
+          })
+        : undefined;
+    mutatePersonalCollection(uid, 'plans', (current) =>
+      current.map((item) =>
+        item.id === planId
+          ? {
+              ...item,
+              purchased: Boolean(purchased),
+              ...(nextSaved !== undefined ? { savedAmount: nextSaved } : {}),
+            }
+          : item
+      )
+    );
   },
 
   async purchasePlanWithExpense(
@@ -520,18 +399,30 @@ export const plannerRepository = {
       max: 100_000_000,
       label: 'Saved amount',
     });
-    const { id: expenseId, payload: expensePayload } = buildExpenseWritePayload(expenseInput);
-    const batch = writeBatch();
-    batch.update(doc('users', uid, 'plans', planId), {
-      purchased: true,
-      savedAmount: safeSaved,
-    });
-    batch.set(doc('expenses', expenseId), expensePayload);
-    try {
-      await batch.commit();
-    } catch (error) {
-      handleDatabaseError(error, OperationType.WRITE, `users/${uid}/plans/${planId}+expenses/${expenseId}`);
+    const { id: expenseId, payload: expensePayload } =
+      buildExpenseWritePayload(expenseInput);
+
+    if (expenseInput.spaceType === SpaceType.FAMILY) {
+      try {
+        await setDoc(doc('expenses', expenseId), expensePayload);
+      } catch (error) {
+        handleDatabaseError(error, OperationType.WRITE, `expenses/${expenseId}`);
+      }
+    } else {
+      const localExpense = buildPersonalExpenseFromPayload(expenseId, expensePayload);
+      mutatePersonalCollection(uid, 'expenses', (current) => [
+        localExpense,
+        ...current,
+      ]);
     }
+
+    mutatePersonalCollection(uid, 'plans', (current) =>
+      current.map((item) =>
+        item.id === planId
+          ? { ...item, purchased: true, savedAmount: safeSaved }
+          : item
+      )
+    );
   },
 
   async updatePlan(
@@ -550,7 +441,6 @@ export const plannerRepository = {
     }
   ): Promise<void> {
     if (!isValidRecordId(planId)) return;
-    const path = `users/${uid}/plans/${planId}`;
     const safeTarget = assertValidAmount(input.targetAmount, {
       min: 1,
       max: 100_000_000,
@@ -569,58 +459,53 @@ export const plannerRepository = {
     const safeDate = /^[0-9]{4}-(0[1-9]|1[0-2])$/.test(input.targetDate)
       ? input.targetDate
       : '';
-    try {
-      await updateDoc(doc('users', uid, 'plans', planId), {
-        title: clampStr(input.title, 40) || 'Future Purchase',
-        targetAmount: safeTarget,
-        savedAmount: safeSaved,
-        monthlySave: safeMonthly,
-        priority: sanitizePriority(input.priority),
-        targetDate: safeDate,
-        categoryName: clampStr(input.categoryName, 30) || 'Shopping',
-        categoryEmoji: clampStr(input.categoryEmoji, 16) || 'icon:shopping',
-        note: clampStr(input.note, 100),
-      });
-    } catch (error) {
-      handleDatabaseError(error, OperationType.UPDATE, path);
-    }
+    mutatePersonalCollection(uid, 'plans', (current) =>
+      current.map((item) =>
+        item.id === planId
+          ? {
+              ...item,
+              title: clampStr(input.title, 40) || 'Future Purchase',
+              targetAmount: safeTarget,
+              savedAmount: safeSaved,
+              monthlySave: safeMonthly,
+              priority: sanitizePriority(input.priority),
+              targetDate: safeDate,
+              categoryName: clampStr(input.categoryName, 30) || 'Shopping',
+              categoryEmoji: clampStr(input.categoryEmoji, 16) || 'icon:shopping',
+              note: clampStr(input.note, 100),
+            }
+          : item
+      )
+    );
   },
 
   async deletePlan(uid: string, planId: string): Promise<void> {
     if (!isValidRecordId(planId)) return;
-    const path = `users/${uid}/plans/${planId}`;
-    try {
-      await deleteDoc(doc('users', uid, 'plans', planId));
-    } catch (error) {
-      handleDatabaseError(error, OperationType.DELETE, path);
-    }
+    mutatePersonalCollection(uid, 'plans', (current) =>
+      current.filter((item) => item.id !== planId)
+    );
   },
 
-  // ─── SAVINGS VAULTS & GOAL BUCKETS ─────────────────────────────────────────
+  // ─── SAVINGS VAULTS & GOAL BUCKETS (USER LOCAL STORAGE) ───────────────────
 
   subscribeVaults(
     uid: string,
     onData: (vaults: SavingsVault[]) => void,
     onError?: (err: Error) => void
   ): Unsubscribe {
-    const path = `users/${uid}/vaults`;
-    const q = query(collection('users', uid, 'vaults'), limit(100));
-    return onSnapshot(
-      q,
-      (snap) => {
-        const list = snap.docs
-          .map((d) => mapVault(d.id, d.data()))
-          .sort((a, b) => {
-            const aDone = a.targetAmount > 0 && a.currentAmount >= a.targetAmount;
-            const bDone = b.targetAmount > 0 && b.currentAmount >= b.targetAmount;
-            if (aDone !== bDone) return aDone ? 1 : -1;
-            return b.createdAt - a.createdAt;
-          });
+    return subscribePersonalCollection(
+      uid,
+      'vaults',
+      (items) => {
+        const list = [...items].sort((a, b) => {
+          const aDone = a.targetAmount > 0 && a.currentAmount >= a.targetAmount;
+          const bDone = b.targetAmount > 0 && b.currentAmount >= b.targetAmount;
+          if (aDone !== bDone) return aDone ? 1 : -1;
+          return b.createdAt - a.createdAt;
+        });
         onData(list);
       },
-      (error) => {
-        forwardSnapshotError(error, OperationType.LIST, path, onError);
-      }
+      onError
     );
   },
 
@@ -640,7 +525,6 @@ export const plannerRepository = {
     }
   ): Promise<void> {
     const id = generateId();
-    const path = `users/${uid}/vaults/${id}`;
     const safeTarget = assertValidAmount(input.targetAmount, {
       min: 1,
       max: 100_000_000,
@@ -671,7 +555,7 @@ export const plannerRepository = {
             },
           ]
         : [];
-    const payload = {
+    const record: SavingsVault = {
       id,
       title: clampStr(input.title, 40) || 'Savings Vault',
       targetAmount: safeTarget,
@@ -679,18 +563,15 @@ export const plannerRepository = {
       monthlyTarget: safeMonthly,
       categoryEmoji: clampStr(input.categoryEmoji, 16) || 'icon:tag',
       accentColor: sanitizeAccentHex(input.accentColor),
-      spaceType: input.spaceType === SpaceType.FAMILY ? SpaceType.FAMILY : SpaceType.PERSONAL,
+      spaceType:
+        input.spaceType === SpaceType.FAMILY ? SpaceType.FAMILY : SpaceType.PERSONAL,
       targetDate: safeDate,
       locked: Boolean(input.locked),
       note: clampStr(input.note, 100),
       recentActivity: initialActivity,
-      createdAt: serverTimestamp(),
+      createdAt: Date.now(),
     };
-    try {
-      await setDoc(doc('users', uid, 'vaults', id), payload);
-    } catch (error) {
-      handleDatabaseError(error, OperationType.CREATE, path);
-    }
+    mutatePersonalCollection(uid, 'vaults', (current) => [record, ...current]);
   },
 
   async updateVault(
@@ -709,7 +590,6 @@ export const plannerRepository = {
     }
   ): Promise<void> {
     if (!isValidRecordId(vaultId)) return;
-    const path = `users/${uid}/vaults/${vaultId}`;
     const safeTarget = assertValidAmount(input.targetAmount, {
       min: 1,
       max: 100_000_000,
@@ -723,21 +603,27 @@ export const plannerRepository = {
     const safeDate = /^[0-9]{4}-(0[1-9]|1[0-2])$/.test(input.targetDate)
       ? input.targetDate
       : '';
-    try {
-      await updateDoc(doc('users', uid, 'vaults', vaultId), {
-        title: clampStr(input.title, 40) || 'Savings Vault',
-        targetAmount: safeTarget,
-        monthlyTarget: safeMonthly,
-        categoryEmoji: clampStr(input.categoryEmoji, 16) || 'icon:tag',
-        accentColor: sanitizeAccentHex(input.accentColor),
-        spaceType: input.spaceType === SpaceType.FAMILY ? SpaceType.FAMILY : SpaceType.PERSONAL,
-        targetDate: safeDate,
-        locked: Boolean(input.locked),
-        note: clampStr(input.note, 100),
-      });
-    } catch (error) {
-      handleDatabaseError(error, OperationType.UPDATE, path);
-    }
+    mutatePersonalCollection(uid, 'vaults', (current) =>
+      current.map((item) =>
+        item.id === vaultId
+          ? {
+              ...item,
+              title: clampStr(input.title, 40) || 'Savings Vault',
+              targetAmount: safeTarget,
+              monthlyTarget: safeMonthly,
+              categoryEmoji: clampStr(input.categoryEmoji, 16) || 'icon:tag',
+              accentColor: sanitizeAccentHex(input.accentColor),
+              spaceType:
+                input.spaceType === SpaceType.FAMILY
+                  ? SpaceType.FAMILY
+                  : SpaceType.PERSONAL,
+              targetDate: safeDate,
+              locked: Boolean(input.locked),
+              note: clampStr(input.note, 100),
+            }
+          : item
+      )
+    );
   },
 
   async transactVault(
@@ -747,21 +633,23 @@ export const plannerRepository = {
     nextActivity: readonly VaultActivity[]
   ): Promise<void> {
     if (!isValidRecordId(vaultId)) return;
-    const path = `users/${uid}/vaults/${vaultId}`;
     const safeAmount = assertValidAmount(nextAmount, {
       min: 0,
       max: 100_000_000,
       label: 'Vault balance',
     });
     const safeActivity = sanitizeVaultActivityList(nextActivity);
-    try {
-      await updateDoc(doc('users', uid, 'vaults', vaultId), {
-        currentAmount: safeAmount,
-        recentActivity: safeActivity,
-      });
-    } catch (error) {
-      handleDatabaseError(error, OperationType.UPDATE, path);
-    }
+    mutatePersonalCollection(uid, 'vaults', (current) =>
+      current.map((item) =>
+        item.id === vaultId
+          ? {
+              ...item,
+              currentAmount: safeAmount,
+              recentActivity: safeActivity,
+            }
+          : item
+      )
+    );
   },
 
   async transactVaultWithExpense(
@@ -778,27 +666,40 @@ export const plannerRepository = {
       label: 'Vault balance',
     });
     const safeActivity = sanitizeVaultActivityList(nextActivity);
-    const { id: expenseId, payload: expensePayload } = buildExpenseWritePayload(expenseInput);
-    const batch = writeBatch();
-    batch.update(doc('users', uid, 'vaults', vaultId), {
-      currentAmount: safeAmount,
-      recentActivity: safeActivity,
-    });
-    batch.set(doc('expenses', expenseId), expensePayload);
-    try {
-      await batch.commit();
-    } catch (error) {
-      handleDatabaseError(error, OperationType.WRITE, `users/${uid}/vaults/${vaultId}+expenses/${expenseId}`);
+    const { id: expenseId, payload: expensePayload } =
+      buildExpenseWritePayload(expenseInput);
+
+    if (expenseInput.spaceType === SpaceType.FAMILY) {
+      try {
+        await setDoc(doc('expenses', expenseId), expensePayload);
+      } catch (error) {
+        handleDatabaseError(error, OperationType.WRITE, `expenses/${expenseId}`);
+      }
+    } else {
+      const localExpense = buildPersonalExpenseFromPayload(expenseId, expensePayload);
+      mutatePersonalCollection(uid, 'expenses', (current) => [
+        localExpense,
+        ...current,
+      ]);
     }
+
+    mutatePersonalCollection(uid, 'vaults', (current) =>
+      current.map((item) =>
+        item.id === vaultId
+          ? {
+              ...item,
+              currentAmount: safeAmount,
+              recentActivity: safeActivity,
+            }
+          : item
+      )
+    );
   },
 
   async deleteVault(uid: string, vaultId: string): Promise<void> {
     if (!isValidRecordId(vaultId)) return;
-    const path = `users/${uid}/vaults/${vaultId}`;
-    try {
-      await deleteDoc(doc('users', uid, 'vaults', vaultId));
-    } catch (error) {
-      handleDatabaseError(error, OperationType.DELETE, path);
-    }
+    mutatePersonalCollection(uid, 'vaults', (current) =>
+      current.filter((item) => item.id !== vaultId)
+    );
   },
 };

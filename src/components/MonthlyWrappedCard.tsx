@@ -5,7 +5,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
-  Eye,
   Flame,
   Gift,
   Loader2,
@@ -34,7 +33,6 @@ import {
 } from '../domain/wrappedSchedule';
 import { Expense, Income, SpaceType } from '../types/models';
 import { formatRupees } from '../utils/formatters';
-import { playCoin } from '../utils/soundFx';
 import { AnimatedNumber } from './AnimatedNumber';
 import { AnimatedSegmentedTabs } from './AnimatedSegmentedTabs';
 import { SparkleBurst } from './SparkleBurst';
@@ -94,10 +92,6 @@ export const MonthlyWrappedCard: React.FC<MonthlyWrappedCardProps> = ({
   const [playing, setPlaying] = useState(true);
   const [copied, setCopied] = useState(false);
   const [sparkleTick, setSparkleTick] = useState(1);
-  const [previewUnlocked, setPreviewUnlocked] = useState<{ monthly: boolean; yearly: boolean }>({
-    monthly: false,
-    yearly: false,
-  });
 
   // Yearly data fetch (only loaded when Yearly tab is opened)
   const [yearExpenses, setYearExpenses] = useState<Expense[] | null>(null);
@@ -121,7 +115,7 @@ export const MonthlyWrappedCard: React.FC<MonthlyWrappedCardProps> = ({
 
   const isYearly = mode === 'yearly';
   const activeUnlock = isYearly ? yearlyUnlock : monthlyUnlock;
-  const canViewStory = activeUnlock.unlocked || previewUnlocked[mode];
+  const canViewStory = activeUnlock.unlocked;
 
   useEffect(() => {
     if (!ownerOrFamilyId || !uid) {
@@ -165,11 +159,6 @@ export const MonthlyWrappedCard: React.FC<MonthlyWrappedCardProps> = ({
     setDirection('next');
     setSparkleTick((t) => t + 1);
   }, [mode, month, year, activeSpace]);
-
-  // Reset preview toggle when switching month/year period
-  useEffect(() => {
-    setPreviewUnlocked({ monthly: false, yearly: false });
-  }, [month, year]);
 
   // Auto-advance story slides (respects reduced motion)
   useEffect(() => {
@@ -243,12 +232,6 @@ export const MonthlyWrappedCard: React.FC<MonthlyWrappedCardProps> = ({
     },
     [slide]
   );
-
-  const handlePreviewEarly = () => {
-    playCoin();
-    setPreviewUnlocked((prev) => ({ ...prev, [mode]: true }));
-    setSparkleTick((t) => t + 1);
-  };
 
   const handleCopy = async () => {
     try {
@@ -354,11 +337,6 @@ export const MonthlyWrappedCard: React.FC<MonthlyWrappedCardProps> = ({
             </p>
             <h2 className="mt-0.5 text-lg font-extrabold tracking-tight sm:text-xl">
               {spaceLabel} Story
-              {!activeUnlock.unlocked && previewUnlocked[mode] && (
-                <span className="ml-2 rounded-md bg-white/15 px-1.5 py-0.5 align-middle text-[10px] font-bold uppercase tracking-wide text-saffron-light">
-                  Early Preview
-                </span>
-              )}
             </h2>
           </div>
 
@@ -462,15 +440,6 @@ export const MonthlyWrappedCard: React.FC<MonthlyWrappedCardProps> = ({
                 </div>
               </div>
             </div>
-
-            <button
-              type="button"
-              onClick={handlePreviewEarly}
-              className="btn-satisfy no-print inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 rounded-xl bg-white/14 px-4 text-xs font-bold text-white ring-1 ring-white/25 hover:bg-white/24"
-            >
-              <Eye size={14} />
-              <span>Preview Early</span>
-            </button>
           </div>
         ) : (
           <>

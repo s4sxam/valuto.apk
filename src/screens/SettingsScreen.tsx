@@ -34,7 +34,6 @@ import { AVATAR_PRESETS } from '../utils/avatarPresets';
 import { CategoryBudgetsCard } from '../components/CategoryBudgetsCard';
 import { CategoryIconBox } from '../components/CategoryIcon';
 import { CsvImportPreviewModal } from '../components/CsvImportPreviewModal';
-import { NotificationSettingsCard } from '../components/NotificationSettingsCard';
 import { PinLockSettingsCard } from '../components/PinLockSettingsCard';
 import { PWAInstallButton } from '../components/PWAInstallButton';
 import { TactileSwitch } from '../components/TactileSwitch';
@@ -509,15 +508,6 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             </div>
             <PWAInstallButton />
           </div>
-        </SettingsSection>
-
-        {/* Smart Mood Notifications */}
-        <SettingsSection
-          title="Smart Notifications"
-          icon={<Bell size={16} strokeWidth={2.2} />}
-          tint="#FF6B00"
-        >
-          <NotificationSettingsCard showToast={showToast} />
         </SettingsSection>
 
         {/* Your Profile */}

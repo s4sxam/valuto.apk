@@ -1,19 +1,4 @@
-import {
-  collection,
-  deleteDoc,
-  doc,
-  getDocs,
-  limit,
-  onSnapshot,
-  query,
-  serverTimestamp,
-  setDoc,
-  timestampMs,
-  Unsubscribe,
-  updateDoc,
-  where,
-} from '../supabase/documents';
-import { handleDatabaseError, OperationType } from '../supabase/errors';
+import type { Unsubscribe } from '../supabase/documents';
 import {
   CategoryBudget,
   Income,
@@ -35,27 +20,11 @@ import {
   sanitizeSplitParticipants,
 } from '../utils/dataSanitizers';
 import { generateId } from '../utils/formatters';
-
-function toEpochMs(value: unknown): number {
-  return timestampMs(value) ?? Date.now();
-}
-
-function forwardSnapshotError(
-  error: unknown,
-  op: OperationType,
-  path: string,
-  onError?: (err: Error) => void
-): void {
-  try {
-    handleDatabaseError(error, op, path);
-  } catch (err) {
-    if (onError && err instanceof Error) {
-      onError(err);
-    } else {
-      throw err;
-    }
-  }
-}
+import {
+  mutatePersonalCollection,
+  readPersonalCollection,
+  subscribePersonalCollection,
+} from './personalLocalStore';
 
 const VALID_SOURCES: IncomeSource[] = [
   'SALARY',
@@ -66,55 +35,6 @@ const VALID_SOURCES: IncomeSource[] = [
   'GIFT',
   'OTHER',
 ];
-
-function mapIncome(id: string, data: Record<string, unknown>): Income {
-  const source = VALID_SOURCES.includes(data.source as IncomeSource)
-    ? (data.source as IncomeSource)
-    : 'OTHER';
-  return {
-    id: typeof data.id === 'string' ? data.id : id,
-    title: typeof data.title === 'string' ? data.title : 'Income',
-    amount: typeof data.amount === 'number' ? data.amount : 0,
-    source,
-    month: typeof data.month === 'number' ? data.month : 1,
-    year: typeof data.year === 'number' ? data.year : new Date().getFullYear(),
-    receivedAt:
-      typeof data.receivedAt === 'number' ? data.receivedAt : toEpochMs(data.createdAt),
-    note: typeof data.note === 'string' ? data.note : '',
-    createdAt: toEpochMs(data.createdAt),
-  };
-}
-
-function mapCategoryBudget(
-  id: string,
-  data: Record<string, unknown>
-): CategoryBudget {
-  return {
-    id: typeof data.id === 'string' ? data.id : id,
-    categoryName: typeof data.categoryName === 'string' ? data.categoryName : '',
-    limit: typeof data.limit === 'number' ? data.limit : 0,
-  };
-}
-
-function mapSplit(id: string, data: Record<string, unknown>): SplitRecord {
-  const participants: SplitParticipant[] = Array.isArray(data.participants)
-    ? data.participants
-        .filter((p): p is Record<string, unknown> => Boolean(p && typeof p === 'object'))
-        .map((p) => ({
-          name: typeof p.name === 'string' ? p.name : 'Friend',
-          share: typeof p.share === 'number' ? p.share : 0,
-          settled: Boolean(p.settled),
-        }))
-    : [];
-  return {
-    id: typeof data.id === 'string' ? data.id : id,
-    title: typeof data.title === 'string' ? data.title : 'Split Bill',
-    totalAmount: typeof data.totalAmount === 'number' ? data.totalAmount : 0,
-    paidBy: typeof data.paidBy === 'string' ? data.paidBy : 'You',
-    participants,
-    createdAt: toEpochMs(data.createdAt),
-  };
-}
 
 const VALID_NET_WORTH_CATEGORIES: readonly NetWorthCategory[] = [
   'CASH_BANK',
@@ -129,27 +49,6 @@ const VALID_NET_WORTH_CATEGORIES: readonly NetWorthCategory[] = [
   'OTHER_DEBT',
 ];
 
-function mapNetWorthItem(id: string, data: Record<string, unknown>): NetWorthItem {
-  const kind: NetWorthKind = data.kind === 'LIABILITY' ? 'LIABILITY' : 'ASSET';
-  const rawCat = data.category as NetWorthCategory;
-  const category: NetWorthCategory = VALID_NET_WORTH_CATEGORIES.includes(rawCat)
-    ? rawCat
-    : kind === 'LIABILITY'
-    ? 'OTHER_DEBT'
-    : 'CASH_BANK';
-  return {
-    id: typeof data.id === 'string' ? data.id : id,
-    kind,
-    category,
-    title: typeof data.title === 'string' ? data.title : kind === 'ASSET' ? 'Asset' : 'Liability',
-    amount: typeof data.amount === 'number' && Number.isFinite(data.amount) ? data.amount : 0,
-    institution: typeof data.institution === 'string' ? data.institution : '',
-    note: typeof data.note === 'string' ? data.note : '',
-    createdAt: toEpochMs(data.createdAt),
-    updatedAt: toEpochMs(data.updatedAt),
-  };
-}
-
 function safeCategoryBudgetId(categoryName: string): string {
   const slug = categoryName
     .trim()
@@ -160,7 +59,7 @@ function safeCategoryBudgetId(categoryName: string): string {
 }
 
 export const financeRepository = {
-  // ─── INCOMES ───────────────────────────────────────────────────────────────
+  // ─── INCOMES (USER LOCAL STORAGE) ──────────────────────────────────────────
 
   subscribeIncomes(
     uid: string,
@@ -169,27 +68,18 @@ export const financeRepository = {
     onData: (incomes: Income[]) => void,
     onError?: (err: Error) => void
   ): Unsubscribe {
-    const path = `users/${uid}/incomes`;
     const safeMonth = clampInt(month, 1, 12, 1);
     const safeYear = clampInt(year, MIN_YEAR, MAX_YEAR, new Date().getFullYear());
-    // Single-field query on year avoids composite index requirements
-    const q = query(
-      collection('users', uid, 'incomes'),
-      where('year', '==', safeYear),
-      limit(500)
-    );
-    return onSnapshot(
-      q,
-      (snap) => {
-        const list = snap.docs
-          .map((d) => mapIncome(d.id, d.data()))
-          .filter((item) => item.month === safeMonth)
+    return subscribePersonalCollection(
+      uid,
+      'incomes',
+      (items) => {
+        const list = items
+          .filter((item) => item.month === safeMonth && item.year === safeYear)
           .sort((a, b) => b.receivedAt - a.receivedAt);
         onData(list);
       },
-      (error) => {
-        forwardSnapshotError(error, OperationType.LIST, path, onError);
-      }
+      onError
     );
   },
 
@@ -198,36 +88,17 @@ export const financeRepository = {
     month: number,
     year: number
   ): Promise<Income[]> {
-    const path = `users/${uid}/incomes`;
     const safeMonth = clampInt(month, 1, 12, 1);
     const safeYear = clampInt(year, MIN_YEAR, MAX_YEAR, new Date().getFullYear());
-    const q = query(
-      collection('users', uid, 'incomes'),
-      where('year', '==', safeYear),
-      limit(500)
-    );
-    try {
-      const snap = await getDocs(q);
-      return snap.docs
-        .map((d) => mapIncome(d.id, d.data()))
-        .filter((item) => item.month === safeMonth)
-        .sort((a, b) => b.receivedAt - a.receivedAt);
-    } catch (error) {
-      handleDatabaseError(error, OperationType.LIST, path);
-    }
+    return readPersonalCollection(uid, 'incomes')
+      .filter((item) => item.month === safeMonth && item.year === safeYear)
+      .sort((a, b) => b.receivedAt - a.receivedAt);
   },
 
   async fetchAllIncomes(uid: string): Promise<Income[]> {
-    const path = `users/${uid}/incomes`;
-    const q = query(collection('users', uid, 'incomes'), limit(500));
-    try {
-      const snap = await getDocs(q);
-      return snap.docs
-        .map((d) => mapIncome(d.id, d.data()))
-        .sort((a, b) => b.receivedAt - a.receivedAt);
-    } catch (error) {
-      handleDatabaseError(error, OperationType.LIST, path);
-    }
+    return readPersonalCollection(uid, 'incomes').sort(
+      (a, b) => b.receivedAt - a.receivedAt
+    );
   },
 
   async addIncome(
@@ -243,14 +114,13 @@ export const financeRepository = {
     }
   ): Promise<void> {
     const id = generateId();
-    const path = `users/${uid}/incomes/${id}`;
     const safeAmount = assertValidAmount(input.amount, {
       min: 0.01,
       max: 100_000_000,
       label: 'Income amount',
     });
     const safeSource = VALID_SOURCES.includes(input.source) ? input.source : 'OTHER';
-    const payload = {
+    const record: Income = {
       id,
       title: clampStr(input.title, 40) || 'Income',
       amount: safeAmount,
@@ -259,13 +129,9 @@ export const financeRepository = {
       year: clampInt(input.year, MIN_YEAR, MAX_YEAR, new Date().getFullYear()),
       receivedAt: sanitizeEpochMs(input.receivedAt),
       note: clampStr(input.note, 100),
-      createdAt: serverTimestamp(),
+      createdAt: Date.now(),
     };
-    try {
-      await setDoc(doc('users', uid, 'incomes', id), payload);
-    } catch (error) {
-      handleDatabaseError(error, OperationType.CREATE, path);
-    }
+    mutatePersonalCollection(uid, 'incomes', (current) => [record, ...current]);
   },
 
   async updateIncome(
@@ -282,58 +148,54 @@ export const financeRepository = {
     }
   ): Promise<void> {
     if (!isValidRecordId(incomeId)) return;
-    const path = `users/${uid}/incomes/${incomeId}`;
     const safeAmount = assertValidAmount(input.amount, {
       min: 0.01,
       max: 100_000_000,
       label: 'Income amount',
     });
     const safeSource = VALID_SOURCES.includes(input.source) ? input.source : 'OTHER';
-    try {
-      await updateDoc(doc('users', uid, 'incomes', incomeId), {
-        title: clampStr(input.title, 40) || 'Income',
-        amount: safeAmount,
-        source: safeSource,
-        month: clampInt(input.month, 1, 12, 1),
-        year: clampInt(input.year, MIN_YEAR, MAX_YEAR, new Date().getFullYear()),
-        receivedAt: sanitizeEpochMs(input.receivedAt),
-        note: clampStr(input.note, 100),
-      });
-    } catch (error) {
-      handleDatabaseError(error, OperationType.UPDATE, path);
-    }
+    mutatePersonalCollection(uid, 'incomes', (current) =>
+      current.map((item) =>
+        item.id === incomeId
+          ? {
+              ...item,
+              title: clampStr(input.title, 40) || 'Income',
+              amount: safeAmount,
+              source: safeSource,
+              month: clampInt(input.month, 1, 12, 1),
+              year: clampInt(input.year, MIN_YEAR, MAX_YEAR, new Date().getFullYear()),
+              receivedAt: sanitizeEpochMs(input.receivedAt),
+              note: clampStr(input.note, 100),
+            }
+          : item
+      )
+    );
   },
 
   async deleteIncome(uid: string, incomeId: string): Promise<void> {
     if (!isValidRecordId(incomeId)) return;
-    const path = `users/${uid}/incomes/${incomeId}`;
-    try {
-      await deleteDoc(doc('users', uid, 'incomes', incomeId));
-    } catch (error) {
-      handleDatabaseError(error, OperationType.DELETE, path);
-    }
+    mutatePersonalCollection(uid, 'incomes', (current) =>
+      current.filter((item) => item.id !== incomeId)
+    );
   },
 
-  // ─── CATEGORY BUDGETS ──────────────────────────────────────────────────────
+  // ─── CATEGORY BUDGETS (USER LOCAL STORAGE) ─────────────────────────────────
 
   subscribeCategoryBudgets(
     uid: string,
     onData: (budgets: CategoryBudget[]) => void,
     onError?: (err: Error) => void
   ): Unsubscribe {
-    const path = `users/${uid}/categoryBudgets`;
-    const q = query(collection('users', uid, 'categoryBudgets'), limit(100));
-    return onSnapshot(
-      q,
-      (snap) => {
-        const list = snap.docs
-          .map((d) => mapCategoryBudget(d.id, d.data()))
-          .sort((a, b) => a.categoryName.localeCompare(b.categoryName));
+    return subscribePersonalCollection(
+      uid,
+      'categoryBudgets',
+      (items) => {
+        const list = [...items].sort((a, b) =>
+          a.categoryName.localeCompare(b.categoryName)
+        );
         onData(list);
       },
-      (error) => {
-        forwardSnapshotError(error, OperationType.LIST, path, onError);
-      }
+      onError
     );
   },
 
@@ -343,54 +205,45 @@ export const financeRepository = {
     limitAmount: number
   ): Promise<void> {
     const id = safeCategoryBudgetId(categoryName);
-    const path = `users/${uid}/categoryBudgets/${id}`;
     const safeLimit = assertValidAmount(limitAmount, {
       min: 1,
       max: 10_000_000,
       label: 'Category budget limit',
     });
-    const payload = {
+    const payload: CategoryBudget = {
       id,
       categoryName: clampStr(categoryName, 30) || 'Other',
       limit: safeLimit,
     };
-    try {
-      await setDoc(doc('users', uid, 'categoryBudgets', id), payload);
-    } catch (error) {
-      handleDatabaseError(error, OperationType.WRITE, path);
-    }
+    mutatePersonalCollection(uid, 'categoryBudgets', (current) => {
+      const exists = current.some((b) => b.id === id);
+      return exists
+        ? current.map((b) => (b.id === id ? payload : b))
+        : [...current, payload];
+    });
   },
 
   async deleteCategoryBudget(uid: string, budgetId: string): Promise<void> {
     if (!isValidRecordId(budgetId)) return;
-    const path = `users/${uid}/categoryBudgets/${budgetId}`;
-    try {
-      await deleteDoc(doc('users', uid, 'categoryBudgets', budgetId));
-    } catch (error) {
-      handleDatabaseError(error, OperationType.DELETE, path);
-    }
+    mutatePersonalCollection(uid, 'categoryBudgets', (current) =>
+      current.filter((b) => b.id !== budgetId)
+    );
   },
 
-  // ─── SPLIT BILL HISTORY ────────────────────────────────────────────────────
+  // ─── SPLIT BILL HISTORY (USER LOCAL STORAGE) ───────────────────────────────
 
   subscribeSplits(
     uid: string,
     onData: (splits: SplitRecord[]) => void,
     onError?: (err: Error) => void
   ): Unsubscribe {
-    const path = `users/${uid}/splits`;
-    const q = query(collection('users', uid, 'splits'), limit(100));
-    return onSnapshot(
-      q,
-      (snap) => {
-        const list = snap.docs
-          .map((d) => mapSplit(d.id, d.data()))
-          .sort((a, b) => b.createdAt - a.createdAt);
-        onData(list);
+    return subscribePersonalCollection(
+      uid,
+      'splits',
+      (items) => {
+        onData([...items].sort((a, b) => b.createdAt - a.createdAt));
       },
-      (error) => {
-        forwardSnapshotError(error, OperationType.LIST, path, onError);
-      }
+      onError
     );
   },
 
@@ -413,23 +266,15 @@ export const financeRepository = {
       input.participants,
       'INR'
     );
-
-    const id = generateId();
-    const path = `users/${uid}/splits/${id}`;
-
-    const payload = {
-      id,
+    const record: SplitRecord = {
+      id: generateId(),
       title: clampStr(input.title, 40) || 'Split Bill',
       totalAmount: safeTotal,
       paidBy: clampStr(input.paidBy, 30) || 'You',
       participants: safeParticipants,
-      createdAt: serverTimestamp(),
+      createdAt: Date.now(),
     };
-    try {
-      await setDoc(doc('users', uid, 'splits', id), payload);
-    } catch (error) {
-      handleDatabaseError(error, OperationType.CREATE, path);
-    }
+    mutatePersonalCollection(uid, 'splits', (current) => [record, ...current]);
   },
 
   async updateSplitParticipants(
@@ -442,49 +287,38 @@ export const financeRepository = {
     if (safeParticipants.length === 0) {
       throw new Error('Split must keep at least one participant.');
     }
-    const path = `users/${uid}/splits/${splitId}`;
-    try {
-      await updateDoc(doc('users', uid, 'splits', splitId), {
-        participants: safeParticipants,
-      });
-    } catch (error) {
-      handleDatabaseError(error, OperationType.UPDATE, path);
-    }
+    mutatePersonalCollection(uid, 'splits', (current) =>
+      current.map((s) =>
+        s.id === splitId ? { ...s, participants: safeParticipants } : s
+      )
+    );
   },
 
   async deleteSplit(uid: string, splitId: string): Promise<void> {
     if (!isValidRecordId(splitId)) return;
-    const path = `users/${uid}/splits/${splitId}`;
-    try {
-      await deleteDoc(doc('users', uid, 'splits', splitId));
-    } catch (error) {
-      handleDatabaseError(error, OperationType.DELETE, path);
-    }
+    mutatePersonalCollection(uid, 'splits', (current) =>
+      current.filter((s) => s.id !== splitId)
+    );
   },
 
-  // ─── NET WORTH & ASSET TRACKER ─────────────────────────────────────────────
+  // ─── NET WORTH & ASSET TRACKER (USER LOCAL STORAGE) ────────────────────────
 
   subscribeNetWorthItems(
     uid: string,
     onData: (items: NetWorthItem[]) => void,
     onError?: (err: Error) => void
   ): Unsubscribe {
-    const path = `users/${uid}/netWorthItems`;
-    const q = query(collection('users', uid, 'netWorthItems'), limit(100));
-    return onSnapshot(
-      q,
-      (snap) => {
-        const list = snap.docs
-          .map((d) => mapNetWorthItem(d.id, d.data()))
-          .sort((a, b) => {
-            if (a.kind !== b.kind) return a.kind === 'ASSET' ? -1 : 1;
-            return b.amount - a.amount;
-          });
+    return subscribePersonalCollection(
+      uid,
+      'netWorthItems',
+      (items) => {
+        const list = [...items].sort((a, b) => {
+          if (a.kind !== b.kind) return a.kind === 'ASSET' ? -1 : 1;
+          return b.amount - a.amount;
+        });
         onData(list);
       },
-      (error) => {
-        forwardSnapshotError(error, OperationType.LIST, path, onError);
-      }
+      onError
     );
   },
 
@@ -501,7 +335,6 @@ export const financeRepository = {
     }
   ): Promise<void> {
     const id = input.id && isValidRecordId(input.id) ? input.id : generateId();
-    const path = `users/${uid}/netWorthItems/${id}`;
     const safeKind: NetWorthKind = input.kind === 'LIABILITY' ? 'LIABILITY' : 'ASSET';
     const safeCategory: NetWorthCategory = VALID_NET_WORTH_CATEGORIES.includes(input.category)
       ? input.category
@@ -513,7 +346,8 @@ export const financeRepository = {
       max: 1_000_000_000,
       label: safeKind === 'ASSET' ? 'Asset value' : 'Liability balance',
     });
-    const payload = {
+    const now = Date.now();
+    const record: NetWorthItem = {
       id,
       kind: safeKind,
       category: safeCategory,
@@ -521,14 +355,15 @@ export const financeRepository = {
       amount: safeAmount,
       institution: clampStr(input.institution, 40),
       note: clampStr(input.note, 60),
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
+      createdAt: now,
+      updatedAt: now,
     };
-    try {
-      await setDoc(doc('users', uid, 'netWorthItems', id), payload);
-    } catch (error) {
-      handleDatabaseError(error, OperationType.CREATE, path);
-    }
+    mutatePersonalCollection(uid, 'netWorthItems', (current) => {
+      const exists = current.some((item) => item.id === id);
+      return exists
+        ? current.map((item) => (item.id === id ? { ...record, createdAt: item.createdAt } : item))
+        : [record, ...current];
+    });
   },
 
   async updateNetWorthItem(
@@ -544,7 +379,6 @@ export const financeRepository = {
     }
   ): Promise<void> {
     if (!isValidRecordId(itemId)) return;
-    const path = `users/${uid}/netWorthItems/${itemId}`;
     const safeKind: NetWorthKind = input.kind === 'LIABILITY' ? 'LIABILITY' : 'ASSET';
     const safeCategory: NetWorthCategory = VALID_NET_WORTH_CATEGORIES.includes(input.category)
       ? input.category
@@ -556,28 +390,30 @@ export const financeRepository = {
       max: 1_000_000_000,
       label: safeKind === 'ASSET' ? 'Asset value' : 'Liability balance',
     });
-    try {
-      await updateDoc(doc('users', uid, 'netWorthItems', itemId), {
-        kind: safeKind,
-        category: safeCategory,
-        title: clampStr(input.title, 40) || (safeKind === 'ASSET' ? 'Asset' : 'Liability'),
-        amount: safeAmount,
-        institution: clampStr(input.institution, 40),
-        note: clampStr(input.note, 60),
-        updatedAt: serverTimestamp(),
-      });
-    } catch (error) {
-      handleDatabaseError(error, OperationType.UPDATE, path);
-    }
+    mutatePersonalCollection(uid, 'netWorthItems', (current) =>
+      current.map((item) =>
+        item.id === itemId
+          ? {
+              ...item,
+              kind: safeKind,
+              category: safeCategory,
+              title:
+                clampStr(input.title, 40) ||
+                (safeKind === 'ASSET' ? 'Asset' : 'Liability'),
+              amount: safeAmount,
+              institution: clampStr(input.institution, 40),
+              note: clampStr(input.note, 60),
+              updatedAt: Date.now(),
+            }
+          : item
+      )
+    );
   },
 
   async deleteNetWorthItem(uid: string, itemId: string): Promise<void> {
     if (!isValidRecordId(itemId)) return;
-    const path = `users/${uid}/netWorthItems/${itemId}`;
-    try {
-      await deleteDoc(doc('users', uid, 'netWorthItems', itemId));
-    } catch (error) {
-      handleDatabaseError(error, OperationType.DELETE, path);
-    }
+    mutatePersonalCollection(uid, 'netWorthItems', (current) =>
+      current.filter((item) => item.id !== itemId)
+    );
   },
 };

@@ -176,7 +176,10 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({
     showToast,
   } = useVaulto();
 
-  const [prefs, setPrefs] = useState<NotificationPrefs>(() => loadNotificationPrefs());
+  const [prefs, setPrefs] = useState<NotificationPrefs>(() => ({
+    ...loadNotificationPrefs(),
+    enabled: true,
+  }));
   const [learning, setLearning] = useState<NotificationLearningState>(() => loadLearningState());
   const [history, setHistory] = useState<ValutoNotification[]>(() => loadNotificationHistory());
   const [floating, setFloating] = useState<ValutoNotification[]>([]);
@@ -759,7 +762,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({
       saveNotificationPrefs(next);
       return next;
     });
-    showToast(`Muted ${mood} nudges (re-enable in Settings)`, 'info');
+    showToast(`Muted ${mood} nudges`, 'info');
   }, [showToast]);
 
   const addRule = useCallback((rule: Omit<NotificationRule, 'id'>) => {

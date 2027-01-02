@@ -1,17 +1,4 @@
-import {
-  collection,
-  deleteDoc,
-  doc,
-  limit,
-  onSnapshot,
-  query,
-  serverTimestamp,
-  setDoc,
-  timestampMs,
-  Unsubscribe,
-  updateDoc,
-} from '../supabase/documents';
-import { handleDatabaseError, OperationType } from '../supabase/errors';
+import type { Unsubscribe } from '../supabase/documents';
 import { assertValidAmount } from '../domain/money';
 import { MAX_TRIP_ITEMS } from '../domain/trips';
 import {
@@ -30,27 +17,10 @@ import {
   sanitizeRecordId,
 } from '../utils/dataSanitizers';
 import { generateId } from '../utils/formatters';
-
-function toEpochMs(value: unknown): number {
-  return timestampMs(value) ?? Date.now();
-}
-
-function forwardSnapshotError(
-  error: unknown,
-  op: OperationType,
-  path: string,
-  onError?: (err: Error) => void
-): void {
-  try {
-    handleDatabaseError(error, op, path);
-  } catch (err) {
-    if (onError && err instanceof Error) {
-      onError(err);
-    } else {
-      throw err;
-    }
-  }
-}
+import {
+  mutatePersonalCollection,
+  subscribePersonalCollection,
+} from './personalLocalStore';
 
 function normalizePaymentMethod(v: unknown): PaymentMethod {
   return v === 'CASH' || v === 'CARD' || v === 'BANK' ? v : 'UPI';
@@ -67,91 +37,21 @@ function normalizeDateStr(v: unknown): string {
     : '';
 }
 
-function mapTemplate(id: string, data: Record<string, unknown>): ExpenseTemplate {
-  return {
-    id: typeof data.id === 'string' ? data.id : id,
-    label: typeof data.label === 'string' ? data.label : 'Quick Log',
-    categoryId: typeof data.categoryId === 'string' ? data.categoryId : 'other',
-    categoryName: typeof data.categoryName === 'string' ? data.categoryName : 'Other',
-    categoryEmoji:
-      typeof data.categoryEmoji === 'string' ? data.categoryEmoji : 'icon:tag',
-    amount: typeof data.amount === 'number' ? data.amount : 0,
-    note: typeof data.note === 'string' ? data.note : '',
-    paymentMethod: normalizePaymentMethod(data.paymentMethod),
-    createdAt: toEpochMs(data.createdAt),
-  };
-}
-
-function mapTripItem(raw: unknown): TripItem | null {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-  const r = raw as Record<string, unknown>;
-  const amount = typeof r.amount === 'number' ? r.amount : 0;
-  if (!(amount > 0)) return null;
-  return {
-    id: sanitizeRecordId(r.id, generateId()),
-    title: clampStr(r.title, 40) || 'Expense',
-    amount,
-    categoryName: clampStr(r.categoryName, 30) || 'Other',
-    date: sanitizeEpochMs(r.date),
-  };
-}
-
-function mapTrip(id: string, data: Record<string, unknown>): TripBudget {
-  const items = Array.isArray(data.items)
-    ? data.items.map(mapTripItem).filter((x): x is TripItem => x !== null).slice(0, MAX_TRIP_ITEMS)
-    : [];
-  return {
-    id: typeof data.id === 'string' ? data.id : id,
-    title: typeof data.title === 'string' ? data.title : 'Trip',
-    budget: typeof data.budget === 'number' ? data.budget : 0,
-    startDate: normalizeDateStr(data.startDate),
-    endDate: normalizeDateStr(data.endDate),
-    emoji: typeof data.emoji === 'string' ? data.emoji : 'icon:transport',
-    accentColor: normalizeHex(data.accentColor, '#3A86FF'),
-    note: typeof data.note === 'string' ? data.note : '',
-    items,
-    createdAt: toEpochMs(data.createdAt),
-  };
-}
-
-function mapReceipt(id: string, data: Record<string, unknown>): WarrantyItem {
-  return {
-    id: typeof data.id === 'string' ? data.id : id,
-    title: typeof data.title === 'string' ? data.title : 'Receipt',
-    merchant: typeof data.merchant === 'string' ? data.merchant : '',
-    amount: typeof data.amount === 'number' ? data.amount : 0,
-    purchaseDate: normalizeDateStr(data.purchaseDate),
-    warrantyMonths: clampInt(data.warrantyMonths, 0, 120, 0),
-    categoryName: typeof data.categoryName === 'string' ? data.categoryName : 'Shopping',
-    note: typeof data.note === 'string' ? data.note : '',
-    hasLocalPhoto: Boolean(data.hasLocalPhoto),
-    createdAt: toEpochMs(data.createdAt),
-  };
-}
-
 export const extrasRepository = {
-  // ─── QUICK EXPENSE TEMPLATES ─────────────────────────────────────────────
+  // ─── QUICK EXPENSE TEMPLATES (USER LOCAL STORAGE) ─────────────────────────
 
   subscribeTemplates(
     uid: string,
     onData: (items: ExpenseTemplate[]) => void,
     onError?: (err: Error) => void
   ): Unsubscribe {
-    if (!isValidRecordId(uid)) {
-      onData([]);
-      return () => {};
-    }
-    const path = `users/${uid}/templates`;
-    const q = query(collection(path), limit(50));
-    return onSnapshot(
-      q,
-      (snap) => {
-        const list = snap.docs
-          .map((d) => mapTemplate(d.id, d.data()))
-          .sort((a, b) => b.createdAt - a.createdAt);
-        onData(list);
+    return subscribePersonalCollection(
+      uid,
+      'templates',
+      (items) => {
+        onData([...items].sort((a, b) => b.createdAt - a.createdAt));
       },
-      (err) => forwardSnapshotError(err, OperationType.LIST, path, onError)
+      onError
     );
   },
 
@@ -168,7 +68,6 @@ export const extrasRepository = {
     }
   ): Promise<void> {
     const id = generateId();
-    const path = `users/${uid}/templates/${id}`;
     const label = clampStr(input.label, 32);
     if (!label) throw new Error('Enter a short template name.');
     const safeAmount = assertValidAmount(input.amount, {
@@ -176,55 +75,41 @@ export const extrasRepository = {
       max: MAX_EXPENSE_AMOUNT,
       label: 'Template amount',
     });
-    try {
-      await setDoc(doc(path), {
-        id,
-        label,
-        categoryId: sanitizeRecordId(input.categoryId, 'other'),
-        categoryName: clampStr(input.categoryName, 30) || 'Other',
-        categoryEmoji: clampStr(input.categoryEmoji, 16) || 'icon:tag',
-        amount: safeAmount,
-        note: clampStr(input.note, 100),
-        paymentMethod: normalizePaymentMethod(input.paymentMethod),
-        createdAt: serverTimestamp(),
-      });
-    } catch (error) {
-      handleDatabaseError(error, OperationType.CREATE, path);
-    }
+    const record: ExpenseTemplate = {
+      id,
+      label,
+      categoryId: sanitizeRecordId(input.categoryId, 'other'),
+      categoryName: clampStr(input.categoryName, 30) || 'Other',
+      categoryEmoji: clampStr(input.categoryEmoji, 16) || 'icon:tag',
+      amount: safeAmount,
+      note: clampStr(input.note, 100),
+      paymentMethod: normalizePaymentMethod(input.paymentMethod),
+      createdAt: Date.now(),
+    };
+    mutatePersonalCollection(uid, 'templates', (current) => [record, ...current]);
   },
 
   async deleteTemplate(uid: string, templateId: string): Promise<void> {
     if (!isValidRecordId(templateId)) return;
-    const path = `users/${uid}/templates/${templateId}`;
-    try {
-      await deleteDoc(doc(path));
-    } catch (error) {
-      handleDatabaseError(error, OperationType.DELETE, path);
-    }
+    mutatePersonalCollection(uid, 'templates', (current) =>
+      current.filter((item) => item.id !== templateId)
+    );
   },
 
-  // ─── TRIP & EVENT BUDGETS ────────────────────────────────────────────────
+  // ─── TRIP & EVENT BUDGETS (USER LOCAL STORAGE) ────────────────────────────
 
   subscribeTrips(
     uid: string,
     onData: (items: TripBudget[]) => void,
     onError?: (err: Error) => void
   ): Unsubscribe {
-    if (!isValidRecordId(uid)) {
-      onData([]);
-      return () => {};
-    }
-    const path = `users/${uid}/trips`;
-    const q = query(collection(path), limit(50));
-    return onSnapshot(
-      q,
-      (snap) => {
-        const list = snap.docs
-          .map((d) => mapTrip(d.id, d.data()))
-          .sort((a, b) => b.createdAt - a.createdAt);
-        onData(list);
+    return subscribePersonalCollection(
+      uid,
+      'trips',
+      (items) => {
+        onData([...items].sort((a, b) => b.createdAt - a.createdAt));
       },
-      (err) => forwardSnapshotError(err, OperationType.LIST, path, onError)
+      onError
     );
   },
 
@@ -241,7 +126,6 @@ export const extrasRepository = {
     }
   ): Promise<void> {
     const id = generateId();
-    const path = `users/${uid}/trips/${id}`;
     const title = clampStr(input.title, 40);
     if (!title) throw new Error('Enter a trip or event name.');
     const safeBudget = assertValidAmount(input.budget, {
@@ -249,22 +133,19 @@ export const extrasRepository = {
       max: 10_000_000,
       label: 'Trip budget',
     });
-    try {
-      await setDoc(doc(path), {
-        id,
-        title,
-        budget: safeBudget,
-        startDate: normalizeDateStr(input.startDate),
-        endDate: normalizeDateStr(input.endDate),
-        emoji: clampStr(input.emoji, 16) || 'icon:transport',
-        accentColor: normalizeHex(input.accentColor, '#3A86FF'),
-        note: clampStr(input.note, 100),
-        items: [],
-        createdAt: serverTimestamp(),
-      });
-    } catch (error) {
-      handleDatabaseError(error, OperationType.CREATE, path);
-    }
+    const record: TripBudget = {
+      id,
+      title,
+      budget: safeBudget,
+      startDate: normalizeDateStr(input.startDate),
+      endDate: normalizeDateStr(input.endDate),
+      emoji: clampStr(input.emoji, 16) || 'icon:transport',
+      accentColor: normalizeHex(input.accentColor, '#3A86FF'),
+      note: clampStr(input.note, 100),
+      items: [],
+      createdAt: Date.now(),
+    };
+    mutatePersonalCollection(uid, 'trips', (current) => [record, ...current]);
   },
 
   async updateTrip(
@@ -281,7 +162,6 @@ export const extrasRepository = {
     }
   ): Promise<void> {
     if (!isValidRecordId(tripId)) return;
-    const path = `users/${uid}/trips/${tripId}`;
     const title = clampStr(input.title, 40);
     if (!title) throw new Error('Enter a trip or event name.');
     const safeBudget = assertValidAmount(input.budget, {
@@ -289,19 +169,22 @@ export const extrasRepository = {
       max: 10_000_000,
       label: 'Trip budget',
     });
-    try {
-      await updateDoc(doc(path), {
-        title,
-        budget: safeBudget,
-        startDate: normalizeDateStr(input.startDate),
-        endDate: normalizeDateStr(input.endDate),
-        emoji: clampStr(input.emoji, 16) || 'icon:transport',
-        accentColor: normalizeHex(input.accentColor, '#3A86FF'),
-        note: clampStr(input.note, 100),
-      });
-    } catch (error) {
-      handleDatabaseError(error, OperationType.UPDATE, path);
-    }
+    mutatePersonalCollection(uid, 'trips', (current) =>
+      current.map((item) =>
+        item.id === tripId
+          ? {
+              ...item,
+              title,
+              budget: safeBudget,
+              startDate: normalizeDateStr(input.startDate),
+              endDate: normalizeDateStr(input.endDate),
+              emoji: clampStr(input.emoji, 16) || 'icon:transport',
+              accentColor: normalizeHex(input.accentColor, '#3A86FF'),
+              note: clampStr(input.note, 100),
+            }
+          : item
+      )
+    );
   },
 
   async updateTripItems(
@@ -310,7 +193,6 @@ export const extrasRepository = {
     items: readonly TripItem[]
   ): Promise<void> {
     if (!isValidRecordId(tripId)) return;
-    const path = `users/${uid}/trips/${tripId}`;
     const safeItems = items.slice(0, MAX_TRIP_ITEMS).map((item) => ({
       id: sanitizeRecordId(item.id, generateId()),
       title: clampStr(item.title, 40) || 'Expense',
@@ -322,45 +204,34 @@ export const extrasRepository = {
       categoryName: clampStr(item.categoryName, 30) || 'Other',
       date: sanitizeEpochMs(item.date),
     }));
-    try {
-      await updateDoc(doc(path), { items: safeItems });
-    } catch (error) {
-      handleDatabaseError(error, OperationType.UPDATE, path);
-    }
+    mutatePersonalCollection(uid, 'trips', (current) =>
+      current.map((trip) =>
+        trip.id === tripId ? { ...trip, items: safeItems } : trip
+      )
+    );
   },
 
   async deleteTrip(uid: string, tripId: string): Promise<void> {
     if (!isValidRecordId(tripId)) return;
-    const path = `users/${uid}/trips/${tripId}`;
-    try {
-      await deleteDoc(doc(path));
-    } catch (error) {
-      handleDatabaseError(error, OperationType.DELETE, path);
-    }
+    mutatePersonalCollection(uid, 'trips', (current) =>
+      current.filter((item) => item.id !== tripId)
+    );
   },
 
-  // ─── RECEIPT & WARRANTY VAULT ────────────────────────────────────────────
+  // ─── RECEIPT & WARRANTY VAULT (USER LOCAL STORAGE) ────────────────────────
 
   subscribeReceipts(
     uid: string,
     onData: (items: WarrantyItem[]) => void,
     onError?: (err: Error) => void
   ): Unsubscribe {
-    if (!isValidRecordId(uid)) {
-      onData([]);
-      return () => {};
-    }
-    const path = `users/${uid}/receipts`;
-    const q = query(collection(path), limit(100));
-    return onSnapshot(
-      q,
-      (snap) => {
-        const list = snap.docs
-          .map((d) => mapReceipt(d.id, d.data()))
-          .sort((a, b) => b.createdAt - a.createdAt);
-        onData(list);
+    return subscribePersonalCollection(
+      uid,
+      'receipts',
+      (items) => {
+        onData([...items].sort((a, b) => b.createdAt - a.createdAt));
       },
-      (err) => forwardSnapshotError(err, OperationType.LIST, path, onError)
+      onError
     );
   },
 
@@ -379,7 +250,6 @@ export const extrasRepository = {
     }
   ): Promise<string> {
     const id = input.id && isValidRecordId(input.id) ? input.id : generateId();
-    const path = `users/${uid}/receipts/${id}`;
     const title = clampStr(input.title, 40);
     if (!title) throw new Error('Enter an item or receipt title.');
     const safeDate = normalizeDateStr(input.purchaseDate);
@@ -389,23 +259,20 @@ export const extrasRepository = {
       max: 100_000_000,
       label: 'Purchase amount',
     });
-    try {
-      await setDoc(doc(path), {
-        id,
-        title,
-        merchant: clampStr(input.merchant, 40),
-        amount: safeAmount,
-        purchaseDate: safeDate,
-        warrantyMonths: clampInt(input.warrantyMonths, 0, 120, 0),
-        categoryName: clampStr(input.categoryName, 30) || 'Shopping',
-        note: clampStr(input.note, 100),
-        hasLocalPhoto: Boolean(input.hasLocalPhoto),
-        createdAt: serverTimestamp(),
-      });
-      return id;
-    } catch (error) {
-      handleDatabaseError(error, OperationType.CREATE, path);
-    }
+    const record: WarrantyItem = {
+      id,
+      title,
+      merchant: clampStr(input.merchant, 40),
+      amount: safeAmount,
+      purchaseDate: safeDate,
+      warrantyMonths: clampInt(input.warrantyMonths, 0, 120, 0),
+      categoryName: clampStr(input.categoryName, 30) || 'Shopping',
+      note: clampStr(input.note, 100),
+      hasLocalPhoto: Boolean(input.hasLocalPhoto),
+      createdAt: Date.now(),
+    };
+    mutatePersonalCollection(uid, 'receipts', (current) => [record, ...current]);
+    return id;
   },
 
   async updateReceipt(
@@ -423,7 +290,6 @@ export const extrasRepository = {
     }
   ): Promise<void> {
     if (!isValidRecordId(receiptId)) return;
-    const path = `users/${uid}/receipts/${receiptId}`;
     const title = clampStr(input.title, 40);
     if (!title) throw new Error('Enter an item or receipt title.');
     const safeDate = normalizeDateStr(input.purchaseDate);
@@ -433,29 +299,29 @@ export const extrasRepository = {
       max: 100_000_000,
       label: 'Purchase amount',
     });
-    try {
-      await updateDoc(doc(path), {
-        title,
-        merchant: clampStr(input.merchant, 40),
-        amount: safeAmount,
-        purchaseDate: safeDate,
-        warrantyMonths: clampInt(input.warrantyMonths, 0, 120, 0),
-        categoryName: clampStr(input.categoryName, 30) || 'Shopping',
-        note: clampStr(input.note, 100),
-        hasLocalPhoto: Boolean(input.hasLocalPhoto),
-      });
-    } catch (error) {
-      handleDatabaseError(error, OperationType.UPDATE, path);
-    }
+    mutatePersonalCollection(uid, 'receipts', (current) =>
+      current.map((item) =>
+        item.id === receiptId
+          ? {
+              ...item,
+              title,
+              merchant: clampStr(input.merchant, 40),
+              amount: safeAmount,
+              purchaseDate: safeDate,
+              warrantyMonths: clampInt(input.warrantyMonths, 0, 120, 0),
+              categoryName: clampStr(input.categoryName, 30) || 'Shopping',
+              note: clampStr(input.note, 100),
+              hasLocalPhoto: Boolean(input.hasLocalPhoto),
+            }
+          : item
+      )
+    );
   },
 
   async deleteReceipt(uid: string, receiptId: string): Promise<void> {
     if (!isValidRecordId(receiptId)) return;
-    const path = `users/${uid}/receipts/${receiptId}`;
-    try {
-      await deleteDoc(doc(path));
-    } catch (error) {
-      handleDatabaseError(error, OperationType.DELETE, path);
-    }
+    mutatePersonalCollection(uid, 'receipts', (current) =>
+      current.filter((item) => item.id !== receiptId)
+    );
   },
 };

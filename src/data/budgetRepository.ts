@@ -50,6 +50,13 @@ import {
   sanitizePhotoUrl,
 } from '../utils/dataSanitizers';
 import { generateId } from '../utils/formatters';
+import {
+  buildPersonalExpenseFromPayload,
+  findPersonalExpenseOwnerById,
+  mutatePersonalCollection,
+  readPersonalCollection,
+  subscribePersonalCollection,
+} from './personalLocalStore';
 
 function toEpochMs(value: unknown): number {
   return timestampMs(value) ?? Date.now();
@@ -134,16 +141,6 @@ function mapJoinRequest(id: string, data: Record<string, unknown>): FamilyJoinRe
     photoUrl: sanitizePhotoUrl(data.photoUrl),
     status: 'PENDING',
     createdAt: toEpochMs(data.createdAt),
-  };
-}
-
-function mapCategory(id: string, data: Record<string, unknown>): Category {
-  return {
-    id: typeof data.id === 'string' ? data.id : id,
-    name: typeof data.name === 'string' ? data.name : '',
-    emoji: typeof data.emoji === 'string' ? data.emoji : 'icon:tag',
-    colorHex: typeof data.colorHex === 'string' ? data.colorHex : '#78C552',
-    isDefault: Boolean(data.isDefault),
   };
 }
 
@@ -723,7 +720,7 @@ export const budgetRepository = {
     }
   },
 
-  // ─── PERSONAL BUDGET ───────────────────────────────────────────────────────
+  // ─── PERSONAL BUDGET (USER LOCAL STORAGE) ────────────────────────────────
 
   async setPersonalBudget(
     uid: string,
@@ -734,31 +731,25 @@ export const budgetRepository = {
     const safeMonth = clampInt(month, 1, 12, 1);
     const safeYear = clampInt(year, MIN_YEAR, MAX_YEAR, new Date().getFullYear());
     const id = `${uid}_${safeMonth}_${safeYear}`;
-    const path = `budgets/${id}`;
     const safeAmount = assertValidAmount(amount, {
       min: 1,
       max: 10_000_000,
       label: 'Monthly budget',
     });
-    const ref = doc('budgets', id);
 
-    try {
-      const snap = await getDoc(ref);
-      if (snap.exists()) {
-        await updateDoc(ref, { amount: safeAmount });
-      } else {
-        await setDoc(ref, {
-          id,
-          ownerId: uid,
-          spaceType: SpaceType.PERSONAL,
-          month: safeMonth,
-          year: safeYear,
-          amount: safeAmount,
-        });
-      }
-    } catch (error) {
-      handleDatabaseError(error, OperationType.WRITE, path);
-    }
+    mutatePersonalCollection(uid, 'budgets', (current) => {
+      const nextEntry = {
+        id,
+        ownerId: uid,
+        month: safeMonth,
+        year: safeYear,
+        amount: safeAmount,
+      };
+      const exists = current.some((b) => b.id === id);
+      return exists
+        ? current.map((b) => (b.id === id ? nextEntry : b))
+        : [...current, nextEntry];
+    });
   },
 
   subscribePersonalBudget(
@@ -771,41 +762,33 @@ export const budgetRepository = {
     const safeMonth = clampInt(month, 1, 12, 1);
     const safeYear = clampInt(year, MIN_YEAR, MAX_YEAR, new Date().getFullYear());
     const id = `${uid}_${safeMonth}_${safeYear}`;
-    const path = `budgets/${id}`;
-    return onSnapshot(
-      doc('budgets', id),
-      (snap) => {
-        if (!snap.exists()) {
-          onData(0);
-          return;
-        }
-        const data = snap.data();
-        onData(typeof data.amount === 'number' ? data.amount : 0);
+    return subscribePersonalCollection(
+      uid,
+      'budgets',
+      (items) => {
+        const match = items.find(
+          (b) => b.id === id || (b.month === safeMonth && b.year === safeYear)
+        );
+        onData(typeof match?.amount === 'number' ? match.amount : 0);
       },
-      (error) => {
-        forwardSnapshotError(error, OperationType.GET, path, onError);
-      }
+      onError
     );
   },
 
-  // ─── CATEGORIES ────────────────────────────────────────────────────────────
+  // ─── CATEGORIES (USER LOCAL STORAGE) ─────────────────────────────────────
 
   subscribeUserCategories(
     uid: string,
     onData: (categories: Category[]) => void,
     onError?: (err: Error) => void
   ): Unsubscribe {
-    const path = `users/${uid}/categories`;
-    const q = query(collection('users', uid, 'categories'), limit(50));
-    return onSnapshot(
-      q,
-      (snap) => {
-        const custom = snap.docs.map((d) => mapCategory(d.id, d.data()));
+    return subscribePersonalCollection(
+      uid,
+      'categories',
+      (custom) => {
         onData([...DEFAULT_CATEGORIES, ...custom]);
       },
-      (error) => {
-        forwardSnapshotError(error, OperationType.LIST, path, onError);
-      }
+      onError
     );
   },
 
@@ -819,7 +802,6 @@ export const budgetRepository = {
       throw new Error('Category name is required.');
     }
     const id = generateId();
-    const path = `users/${uid}/categories/${id}`;
     const cat: Category = {
       id,
       name: safeName,
@@ -827,28 +809,29 @@ export const budgetRepository = {
       colorHex: '#78C552',
       isDefault: false,
     };
-    try {
-      await setDoc(doc('users', uid, 'categories', id), cat);
-      return cat;
-    } catch (error) {
-      handleDatabaseError(error, OperationType.CREATE, path);
-    }
+    mutatePersonalCollection(uid, 'categories', (current) => [...current, cat]);
+    return cat;
   },
 
   async deleteCustomCategory(uid: string, categoryId: string): Promise<void> {
     if (!isValidRecordId(categoryId)) return;
-    const path = `users/${uid}/categories/${categoryId}`;
-    try {
-      await deleteDoc(doc('users', uid, 'categories', categoryId));
-    } catch (error) {
-      handleDatabaseError(error, OperationType.DELETE, path);
-    }
+    mutatePersonalCollection(uid, 'categories', (current) =>
+      current.filter((c) => c.id !== categoryId)
+    );
   },
 
-  // ─── EXPENSES ──────────────────────────────────────────────────────────────
+  // ─── EXPENSES (PERSONAL -> LOCAL STORAGE, FAMILY -> SUPABASE) ──────────────
 
   async addExpense(input: NewExpenseInput): Promise<void> {
     const { id, payload } = buildExpenseWritePayload(input);
+    if (input.spaceType === SpaceType.PERSONAL) {
+      const expense = buildPersonalExpenseFromPayload(id, payload);
+      mutatePersonalCollection(input.userId, 'expenses', (current) => [
+        expense,
+        ...current,
+      ]);
+      return;
+    }
     const path = `expenses/${id}`;
     try {
       await setDoc(doc('expenses', id), payload);
@@ -867,7 +850,8 @@ export const budgetRepository = {
       participants: SplitParticipant[];
     }
   ): Promise<void> {
-    const { id: expenseId, payload: expensePayload } = buildExpenseWritePayload(expenseInput);
+    const { id: expenseId, payload: expensePayload } =
+      buildExpenseWritePayload(expenseInput);
     const safeTotal = assertValidAmount(splitInput.totalAmount, {
       min: 0.01,
       max: 10_000_000,
@@ -879,22 +863,31 @@ export const budgetRepository = {
       'INR'
     );
     const splitId = generateId();
-    const splitPayload = {
+    const splitRecord = {
       id: splitId,
       title: clampStr(splitInput.title, 40) || 'Split Bill',
       totalAmount: safeTotal,
       paidBy: clampStr(splitInput.paidBy, 30) || 'You',
       participants: safeParticipants,
-      createdAt: serverTimestamp(),
+      createdAt: Date.now(),
     };
-    const batch = writeBatch();
-    batch.set(doc('expenses', expenseId), expensePayload);
-    batch.set(doc('users', uid, 'splits', splitId), splitPayload);
-    try {
-      await batch.commit();
-    } catch (error) {
-      handleDatabaseError(error, OperationType.WRITE, `expenses/${expenseId}+splits/${splitId}`);
+
+    if (expenseInput.spaceType === SpaceType.FAMILY) {
+      try {
+        await setDoc(doc('expenses', expenseId), expensePayload);
+      } catch (error) {
+        handleDatabaseError(error, OperationType.WRITE, `expenses/${expenseId}`);
+      }
+      mutatePersonalCollection(uid, 'splits', (current) => [splitRecord, ...current]);
+      return;
     }
+
+    const personalExpense = buildPersonalExpenseFromPayload(expenseId, expensePayload);
+    mutatePersonalCollection(uid, 'expenses', (current) => [
+      personalExpense,
+      ...current,
+    ]);
+    mutatePersonalCollection(uid, 'splits', (current) => [splitRecord, ...current]);
   },
 
   async addExpensesBatch(items: readonly NewExpenseInput[]): Promise<void> {
@@ -902,16 +895,39 @@ export const budgetRepository = {
     if (items.length > 50) {
       throw new Error('Cannot save more than 50 split lines in a single batch.');
     }
-    const batch = writeBatch();
+
+    const personalByUid = new Map<string, Expense[]>();
+    const familyPayloads: { id: string; payload: Record<string, unknown> }[] = [];
+
     for (const input of items) {
       const { id, payload } = buildExpenseWritePayload(input, 'Split expense amount');
-      batch.set(doc('expenses', id), payload);
+      if (input.spaceType === SpaceType.PERSONAL) {
+        const exp = buildPersonalExpenseFromPayload(id, payload);
+        const list = personalByUid.get(input.userId) ?? [];
+        list.push(exp);
+        personalByUid.set(input.userId, list);
+      } else {
+        familyPayloads.push({ id, payload });
+      }
     }
 
-    try {
-      await batch.commit();
-    } catch (error) {
-      handleDatabaseError(error, OperationType.WRITE, 'expenses');
+    if (familyPayloads.length > 0) {
+      const batch = writeBatch();
+      for (const { id, payload } of familyPayloads) {
+        batch.set(doc('expenses', id), payload);
+      }
+      try {
+        await batch.commit();
+      } catch (error) {
+        handleDatabaseError(error, OperationType.WRITE, 'expenses');
+      }
+    }
+
+    for (const [uid, additions] of personalByUid.entries()) {
+      mutatePersonalCollection(uid, 'expenses', (current) => [
+        ...additions,
+        ...current,
+      ]);
     }
   },
 
@@ -927,10 +943,10 @@ export const budgetRepository = {
       year: number;
       spentAt: number;
       paymentMethod?: PaymentMethod;
-    }
+    },
+    targetHint?: { spaceType?: SpaceType; uid?: string }
   ): Promise<void> {
     if (!isValidRecordId(id)) return;
-    const path = `expenses/${id}`;
     const safeAmount = assertValidAmount(patch.amount, {
       min: 0.01,
       max: MAX_EXPENSE_AMOUNT,
@@ -945,6 +961,7 @@ export const budgetRepository = {
       patch.paymentMethod === 'BANK'
         ? patch.paymentMethod
         : undefined;
+    const safeSpentAt = sanitizeEpochMs(patch.spentAt);
     const data = {
       categoryId: sanitizeRecordId(patch.categoryId, 'other'),
       categoryName: clampStr(patch.categoryName, 30) || 'Other',
@@ -953,9 +970,42 @@ export const budgetRepository = {
       note: clampStr(patch.note, 100),
       month: safeMonth,
       year: safeYear,
-      spentAt: sanitizeEpochMs(patch.spentAt),
+      spentAt: safeSpentAt,
       ...(validPaymentMethod ? { paymentMethod: validPaymentMethod } : {}),
     };
+
+    const localUid =
+      targetHint?.spaceType === SpaceType.PERSONAL && targetHint.uid
+        ? targetHint.uid
+        : targetHint?.spaceType === SpaceType.FAMILY
+        ? null
+        : findPersonalExpenseOwnerById(id)?.uid ?? null;
+
+    if (localUid) {
+      mutatePersonalCollection(localUid, 'expenses', (current) =>
+        current.map((item) => {
+          if (item.id !== id) return item;
+          const next: Expense = {
+            ...item,
+            categoryId: data.categoryId,
+            categoryName: data.categoryName,
+            categoryEmoji: data.categoryEmoji,
+            amount: data.amount,
+            note: data.note,
+            month: data.month,
+            year: data.year,
+            date: data.spentAt,
+          };
+          if (validPaymentMethod) {
+            next.paymentMethod = validPaymentMethod;
+          }
+          return next;
+        })
+      );
+      return;
+    }
+
+    const path = `expenses/${id}`;
     try {
       await updateDoc(doc('expenses', id), data);
     } catch (error) {
@@ -963,8 +1013,25 @@ export const budgetRepository = {
     }
   },
 
-  async deleteExpense(id: string): Promise<void> {
+  async deleteExpense(
+    id: string,
+    targetHint?: { spaceType?: SpaceType; uid?: string }
+  ): Promise<void> {
     if (!isValidRecordId(id)) return;
+    const localUid =
+      targetHint?.spaceType === SpaceType.PERSONAL && targetHint.uid
+        ? targetHint.uid
+        : targetHint?.spaceType === SpaceType.FAMILY
+        ? null
+        : findPersonalExpenseOwnerById(id)?.uid ?? null;
+
+    if (localUid) {
+      mutatePersonalCollection(localUid, 'expenses', (current) =>
+        current.filter((item) => item.id !== id)
+      );
+      return;
+    }
+
     const path = `expenses/${id}`;
     try {
       await deleteDoc(doc('expenses', id));
@@ -979,24 +1046,23 @@ export const budgetRepository = {
     month: number,
     year: number
   ): Promise<Expense[]> {
-    const path = 'expenses';
     if (!isValidRecordId(ownerOrFamilyId)) return [];
     const safeMonth = clampInt(month, 1, 12, 1);
     const safeYear = clampInt(year, MIN_YEAR, MAX_YEAR, new Date().getFullYear());
-    const q =
-      spaceType === SpaceType.PERSONAL
-        ? query(
-            collection(path),
-            where('userId', '==', ownerOrFamilyId),
-            listV2({ spaceType, month: safeMonth, year: safeYear }),
-            limit(1000)
-          )
-        : query(
-            collection(path),
-            where('familyId', '==', ownerOrFamilyId),
-            listV2({ spaceType, month: safeMonth, year: safeYear }),
-            limit(1000)
-          );
+
+    if (spaceType === SpaceType.PERSONAL) {
+      return readPersonalCollection(ownerOrFamilyId, 'expenses')
+        .filter((e) => e.month === safeMonth && e.year === safeYear)
+        .sort((a, b) => b.date - a.date);
+    }
+
+    const path = 'expenses';
+    const q = query(
+      collection(path),
+      where('familyId', '==', ownerOrFamilyId),
+      listV2({ spaceType, month: safeMonth, year: safeYear }),
+      limit(1000)
+    );
     try {
       const snap = await getDocs(q);
       return snap.docs
@@ -1015,27 +1081,27 @@ export const budgetRepository = {
     const safeMonth = clampInt(month, 1, 12, 1);
     const safeYear = clampInt(year, MIN_YEAR, MAX_YEAR, new Date().getFullYear());
     const id = `${uid}_${safeMonth}_${safeYear}`;
-    const path = `budgets/${id}`;
-    try {
-      const snap = await getDoc(doc('budgets', id));
-      if (!snap.exists()) return 0;
-      const val = snap.data().amount;
-      return typeof val === 'number' ? val : 0;
-    } catch (error) {
-      handleDatabaseError(error, OperationType.GET, path);
-    }
+    const items = readPersonalCollection(uid, 'budgets');
+    const found = items.find(
+      (b) => b.id === id || (b.month === safeMonth && b.year === safeYear)
+    );
+    return typeof found?.amount === 'number' ? found.amount : 0;
   },
 
   async fetchAllExpenses(
     spaceType: SpaceType,
     ownerOrFamilyId: string
   ): Promise<Expense[]> {
-    const path = 'expenses';
     if (!isValidRecordId(ownerOrFamilyId)) return [];
-    const filter =
-      spaceType === SpaceType.PERSONAL
-        ? where('userId', '==', ownerOrFamilyId)
-        : where('familyId', '==', ownerOrFamilyId);
+
+    if (spaceType === SpaceType.PERSONAL) {
+      return readPersonalCollection(ownerOrFamilyId, 'expenses').sort(
+        (a, b) => b.date - a.date
+      );
+    }
+
+    const path = 'expenses';
+    const filter = where('familyId', '==', ownerOrFamilyId);
     const PAGE_SIZE = 1000;
     const collected: Expense[] = [];
     let afterId: string | undefined;
@@ -1081,26 +1147,18 @@ export const budgetRepository = {
       onData([]);
       return () => {};
     }
-    const path = 'expenses';
     const safeMonth = clampInt(month, 1, 12, 1);
     const safeYear = clampInt(year, MIN_YEAR, MAX_YEAR, new Date().getFullYear());
-    const q = query(
-      collection(path),
-      where('userId', '==', uid),
-      listV2({ spaceType: SpaceType.PERSONAL, month: safeMonth, year: safeYear }),
-      limit(1000)
-    );
-    return onSnapshot(
-      q,
-      (snap) => {
-        const list = snap.docs
-          .map((d) => mapExpense(d.id, d.data()))
+    return subscribePersonalCollection(
+      uid,
+      'expenses',
+      (all) => {
+        const list = all
+          .filter((e) => e.month === safeMonth && e.year === safeYear)
           .sort((a, b) => b.date - a.date);
         onData(list);
       },
-      (error) => {
-        forwardSnapshotError(error, OperationType.LIST, path, onError);
-      }
+      onError
     );
   },
 
