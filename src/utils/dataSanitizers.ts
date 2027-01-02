@@ -136,6 +136,12 @@ export function formatDatabaseActionError(
   fallback = 'Sync failed. Please try again.'
 ): string {
   const raw = error instanceof Error ? error.message : String(error ?? '');
+  const rawCode =
+    error && typeof error === 'object' && 'code' in error && typeof (error as { code?: unknown }).code === 'string'
+      ? (error as { code: string }).code.trim()
+      : '';
+  const code = /^[A-Za-z0-9_-]{1,20}$/.test(rawCode) ? rawCode : '';
+  const codeSuffix = code ? ` (${code})` : '';
   let inner = raw;
   try {
     const parsed = JSON.parse(raw) as { error?: unknown };
@@ -147,10 +153,10 @@ export function formatDatabaseActionError(
   }
   const lower = inner.toLowerCase();
   if (lower.includes('permission-denied') || lower.includes('insufficient permissions')) {
-    return 'Your account does not have permission to make this change.';
+    return `Your account does not have permission to make this change.${codeSuffix}`;
   }
   if (/offline|network|failed to fetch|load failed/.test(lower)) {
-    return 'Could not reach Valuto. Check your connection and try again.';
+    return `Could not reach Valuto. Check your connection and try again.${codeSuffix}`;
   }
-  return fallback;
+  return `${fallback}${codeSuffix}`;
 }

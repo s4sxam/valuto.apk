@@ -8,7 +8,13 @@ type Ref = { collection: string; parent: string; id: string };
 type Collection = { collection: string; parent: string };
 type Filter = { key: string; value: string | number };
 type Limit = { count: number };
-type Query = Collection & { filter?: Filter; count: number };
+type ListV2Options = {
+  spaceType?: string;
+  month?: number;
+  year?: number;
+  afterId?: string;
+};
+type Query = Collection & { filter?: Filter; count: number; v2?: ListV2Options };
 type Row = { id: string; data: Data; revision: string };
 type Change = Ref & { operation: 'set' | 'update' | 'delete'; data?: Data };
 type Read = Ref & { revision: string | null };
@@ -38,10 +44,12 @@ export const where = (key: string, operator: '==' | 'array-contains', value: str
   return { key, value };
 };
 export const limit = (count: number): Limit => ({ count });
-export const query = (ref: Collection, ...options: (Filter | Limit)[]): Query => ({
+export const listV2 = (options: ListV2Options): { v2: ListV2Options } => ({ v2: options });
+export const query = (ref: Collection, ...options: (Filter | Limit | { v2: ListV2Options })[]): Query => ({
   ...ref,
   filter: options.find((option): option is Filter => 'key' in option),
   count: options.find((option): option is Limit => 'count' in option)?.count ?? 100,
+  v2: options.find((option): option is { v2: ListV2Options } => 'v2' in option)?.v2,
 });
 
 export const serverTimestamp = () => ({ $valuto: 'timestamp' });
@@ -79,13 +87,25 @@ export async function getDoc(ref: Ref, signal?: AbortSignal) {
 }
 
 export async function getDocs(ref: Query, signal?: AbortSignal) {
-  const request = requireSupabase().rpc('valuto_list', {
-    target_collection: ref.collection,
-    target_parent: ref.parent,
-    filter_key: ref.filter?.key ?? null,
-    filter_value: ref.filter?.value ?? null,
-    result_limit: ref.count,
-  });
+  const request = ref.v2
+    ? requireSupabase().rpc('valuto_list_v2', {
+        target_collection: ref.collection,
+        target_parent: ref.parent,
+        filter_key: ref.filter?.key ?? null,
+        filter_value: ref.filter?.value ?? null,
+        space_type: ref.v2.spaceType ?? null,
+        target_month: ref.v2.month ?? null,
+        target_year: ref.v2.year ?? null,
+        after_id: ref.v2.afterId ?? null,
+        result_limit: ref.count,
+      })
+    : requireSupabase().rpc('valuto_list', {
+        target_collection: ref.collection,
+        target_parent: ref.parent,
+        filter_key: ref.filter?.key ?? null,
+        filter_value: ref.filter?.value ?? null,
+        result_limit: ref.count,
+      });
   const { data, error } = await (signal ? request.abortSignal(signal) : request);
   if (error) throw new DatabaseError(error.code, error.message);
   const docs = (data as Row[]).map(row => snapshot(row.id, row));

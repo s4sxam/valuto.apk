@@ -112,22 +112,26 @@ export function parseQuickEntry(
   let amount = 0;
   let matchedAmountToken = '';
   const currencyMatch = input.match(
-    /(?:₹|rs\.?|inr)\s*([\d,]+(?:\.\d{1,2})?)/i
+    /(?:₹|\brs\.?|\binr)\s*([\d,]+(?:\.\d{1,2})?)/i
   );
   if (currencyMatch) {
     amount = Number(currencyMatch[1].replace(/,/g, ''));
     matchedAmountToken = currencyMatch[0];
   } else {
-    // 2) Fallback: standalone number (skipping dates like 30-12-26 and account digits XX1234)
+    // 2) Fallback: standalone numbers (skipping dates like 30-12-26 and account digits XX1234),
+    // choosing the largest number so quantities like "Burgers 2 for 450" pick 450.
     const stripped = input
       .replace(/\b\d{1,2}[-/]\d{1,2}[-/]\d{2,4}\b/g, ' ')
       .replace(/\b\d{1,2}[-\s/](?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[-\s/]\d{2,4}\b/gi, ' ')
       .replace(/\b(?:a\/c|acct|xx+|x{2,})\s*[\dx]+/gi, ' ')
       .replace(/\b(?:ref|utr|txn|id)[\s:#-]*[\w\d]+/gi, ' ');
-    const numMatch = stripped.match(/\b(\d+(?:,\d{2,3})*(?:\.\d{1,2})?)\b/);
-    if (numMatch) {
-      amount = Number(numMatch[1].replace(/,/g, ''));
-      matchedAmountToken = numMatch[0];
+    const matches = stripped.matchAll(/\b(\d+(?:,\d{2,3})*(?:\.\d{1,2})?)\b/g);
+    for (const match of matches) {
+      const value = Number(match[1].replace(/,/g, ''));
+      if (Number.isFinite(value) && value > amount) {
+        amount = value;
+        matchedAmountToken = match[0];
+      }
     }
   }
 

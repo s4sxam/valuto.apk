@@ -155,6 +155,30 @@ const MERCHANT_CATEGORY_RULES: { keywords: string[]; category: string }[] = [
     ],
     category: 'Entertainment',
   },
+  {
+    keywords: [
+      'tuition',
+      'school',
+      'college',
+      'university',
+      'udemy',
+      'coursera',
+      'edx',
+      'unacademy',
+      'byjus',
+      'coaching',
+      'stationery',
+      'textbook',
+      'book',
+      'course',
+      'exam',
+      'library',
+      'hostel',
+      'education',
+      'fees',
+    ],
+    category: 'Education',
+  },
 ];
 
 export function parseCsvLine(line: string): string[] {

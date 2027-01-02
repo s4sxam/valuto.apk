@@ -480,7 +480,7 @@ export const ToolsScreen: React.FC<ToolsScreenProps> = ({
                   key={id}
                   type="button"
                   onClick={() => setTab(id)}
-                  className={`flex h-9 shrink-0 flex-1 items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-bold whitespace-nowrap transition-all duration-200 ${
+                  className={`flex h-9 shrink-0 flex-1 items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-bold whitespace-nowrap transition-[transform,background-color,color,border-color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                     active
                       ? 'bg-[#141527] text-white shadow-[0_5px_14px_rgba(20,21,39,0.2)] dark:bg-saffron'
                       : 'text-text-secondary hover:bg-surface-variant hover:text-text-primary'
@@ -772,7 +772,7 @@ export const ToolsScreen: React.FC<ToolsScreenProps> = ({
                       key={pct}
                       type="button"
                       onClick={() => setGstPct(pct)}
-                      className={`h-8 flex-1 rounded-lg text-xs font-semibold tabular-nums transition-all ${
+                      className={`h-8 flex-1 rounded-lg text-xs font-semibold tabular-nums transition-[transform,background-color,color,border-color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                         gstPct === pct
                           ? 'bg-family-blue text-white shadow-sm'
                           : 'glass-panel-subtle text-text-secondary hover:bg-surface-variant hover:text-text-primary'
@@ -791,7 +791,7 @@ export const ToolsScreen: React.FC<ToolsScreenProps> = ({
                       key={pct}
                       type="button"
                       onClick={() => setTipPct(pct)}
-                      className={`h-8 flex-1 rounded-lg text-xs font-semibold tabular-nums transition-all ${
+                      className={`h-8 flex-1 rounded-lg text-xs font-semibold tabular-nums transition-[transform,background-color,color,border-color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                         tipPct === pct
                           ? 'bg-saffron text-white shadow-sm'
                           : 'glass-panel-subtle text-text-secondary hover:bg-surface-variant hover:text-text-primary'

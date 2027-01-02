@@ -1,62 +1,46 @@
-import React, { useId } from 'react';
+import React from 'react';
 
 interface VaultoLogoProps {
   size?: number;
   className?: string;
 }
 
+/**
+ * Valuto brand mark — abstract geometric Vault-Coin glyph (no letters).
+ * Signature Valuto saffron (#FF6B00) rounded field framing a matte obsidian (#0F1014)
+ * hexagonal vault nut with a diagonal coin channel and crisp white core orb.
+ * Pure flat vector symmetry, engineered to stand out from 16px favicon to 512px mobile icon.
+ */
 export const VaultoLogo: React.FC<VaultoLogoProps> = ({
   size = 32,
   className = '',
-}) => {
-  const gradId = useId();
-
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 40 40"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-      className={className}
-      aria-hidden="true"
-    >
-      <defs>
-        <linearGradient id={gradId} x1="0" y1="0" x2="40" y2="40" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#FF7A18" />
-          <stop offset="100%" stopColor="#E65100" />
-        </linearGradient>
-      </defs>
-      <rect width="40" height="40" rx="11" fill={`url(#${gradId})`} />
-      <rect
-        x="0.75"
-        y="0.75"
-        width="38.5"
-        height="38.5"
-        rx="10.25"
-        stroke="white"
-        strokeOpacity="0.22"
-        strokeWidth="1.5"
-      />
-      {/* Stylized architectural V vault shield */}
-      <path
-        d="M11.5 13.5L20 27.5L28.5 13.5"
-        stroke="white"
-        strokeWidth="3.2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M16.5 13.5L20 19.3L23.5 13.5"
-        stroke="white"
-        strokeOpacity="0.65"
-        strokeWidth="2.4"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-};
+}) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 64 64"
+    fill="none"
+    xmlns="http://www.w3.org/2000/svg"
+    className={className}
+    aria-hidden="true"
+  >
+    <rect width="64" height="64" rx="15" fill="#FF6B00" />
+    <path
+      d="M27.32 12.70Q32.00 10.00 36.68 12.70L46.38 18.30Q51.05 21.00 51.05 26.40L51.05 37.60Q51.05 43.00 46.38 45.70L36.68 51.30Q32.00 54.00 27.32 51.30L17.62 45.70Q12.95 43.00 12.95 37.60L12.95 26.40Q12.95 21.00 17.62 18.30Z"
+      fill="#0F1014"
+    />
+    <rect
+      x="8.83"
+      y="29.05"
+      width="33.00"
+      height="13.60"
+      rx="6.80"
+      transform="rotate(-30 25.33 35.85)"
+      fill="#FF6B00"
+    />
+    <circle cx="33.73" cy="31.00" r="4.45" fill="#FFFFFF" />
+  </svg>
+);
 
 export const GoogleLogo: React.FC<{ size?: number }> = ({ size = 18 }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">

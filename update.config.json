@@ -1,0 +1,5 @@
+{
+  "minNativeVersionCode": 20100,
+  "mandatory": false,
+  "notes": "Fixed expense space routing, date consistency, atomic multi-step saves, Quick Entry parsing, unset budget display, and pagination past 1,000 records."
+}

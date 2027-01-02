@@ -24,6 +24,21 @@ export class ErrorBoundary extends React.Component<
 
   override componentDidCatch(error: Error): void {
     console.error('Application error:', error);
+    const msg = error?.message || '';
+    if (
+      msg.includes('Failed to fetch dynamically imported module') ||
+      msg.includes('Importing a module script failed')
+    ) {
+      try {
+        const key = 'valuto_chunk_retry_v1';
+        if (!window.sessionStorage.getItem(key)) {
+          window.sessionStorage.setItem(key, '1');
+          window.location.reload();
+        }
+      } catch {
+        // ignore storage errors
+      }
+    }
   }
 
   override render(): React.ReactNode {

@@ -9,8 +9,8 @@ interface VaultoSplashLoaderProps {
 }
 
 const PHASE_COPY: Record<LoadingPhase, string> = {
-  auth: 'Checking your account…',
-  family: 'Syncing your household ledger…',
+  auth: 'Opening your space…',
+  family: 'Loading your space…',
   boot: 'Opening Valuto…',
 };
 

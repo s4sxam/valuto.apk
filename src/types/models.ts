@@ -7,6 +7,7 @@ export type ReminderFrequency = 'MONTHLY' | 'WEEKLY' | 'ONCE';
 export type PlanPriority = 'HIGH' | 'MEDIUM' | 'LOW';
 export type IncomeSource =
   | 'SALARY'
+  | 'POCKET_MONEY'
   | 'FREELANCE'
   | 'BUSINESS'
   | 'REFUND'

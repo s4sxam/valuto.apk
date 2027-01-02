@@ -1,4 +1,5 @@
 import React from 'react';
+import { playToggle } from '../utils/soundFx';
 
 interface TactileSwitchProps {
   checked: boolean;
@@ -53,7 +54,11 @@ export const TactileSwitch: React.FC<TactileSwitchProps> = ({
       role="switch"
       aria-checked={checked}
       aria-label={ariaLabel}
-      onClick={onToggle}
+      data-no-sound="true"
+      onClick={() => {
+        playToggle(!checked);
+        onToggle();
+      }}
       className="group relative inline-flex min-h-[40px] shrink-0 cursor-pointer items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-saffron"
     >
       <span className="relative flex h-[30px] w-[54px] items-center overflow-hidden rounded-full p-[3px] bg-divider/90 shadow-[inset_0_1.5px_4px_rgba(20,21,39,0.16)] dark:bg-white/14 dark:shadow-[inset_0_1.5px_4px_rgba(0,0,0,0.5)]">

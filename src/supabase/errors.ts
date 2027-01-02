@@ -8,7 +8,7 @@ export enum OperationType {
 }
 
 export function handleDatabaseError(error: unknown, operation: OperationType, path: string): never {
-  if (import.meta.env?.DEV) console.debug('Valuto database operation failed', operation, path);
+  console.error('Valuto DB error:', operation, path, error);
   if (error instanceof Error) throw error;
   throw new Error('Valuto could not complete the database operation.');
 }

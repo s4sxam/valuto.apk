@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { playTap } from '../utils/soundFx';
 
 interface RippleDot {
   id: number;
@@ -12,9 +13,9 @@ const MAX_RIPPLES = 4;
 const RIPPLE_DURATION_MS = 460;
 
 /**
- * Lightweight, compositor-only pointer-down ripple layer for tactile button clicks.
+ * Lightweight, compositor-only pointer-down ripple layer & subtle tap FX for tactile button clicks.
  * Uses a fixed pointer-events-none overlay so it never mutates React button children
- * or causes layout thrash. LiquidButton handles its own clipped inner ripple.
+ * or causes layout thrash. LiquidButton handles its own clipped inner ripple & custom sound.
  */
 export const ClickRipple: React.FC = () => {
   const [ripples, setRipples] = useState<RippleDot[]>([]);
@@ -26,6 +27,21 @@ export const ClickRipple: React.FC = () => {
 
     const handlePointerDown = (e: PointerEvent) => {
       if (e.button !== 0) return;
+
+      const target = e.target as HTMLElement | null;
+      const btn = target?.closest<HTMLElement>(
+        'button:not(:disabled), [role="button"]:not([aria-disabled="true"]), [role="tab"]'
+      );
+      if (!btn) return;
+
+      if (
+        !btn.hasAttribute('data-no-sound') &&
+        !btn.hasAttribute('data-liquid-btn') &&
+        btn.getAttribute('role') !== 'switch'
+      ) {
+        playTap();
+      }
+
       if (
         typeof window !== 'undefined' &&
         window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
@@ -33,11 +49,6 @@ export const ClickRipple: React.FC = () => {
         return;
       }
 
-      const target = e.target as HTMLElement | null;
-      const btn = target?.closest<HTMLElement>(
-        'button:not(:disabled), [role="button"]:not([aria-disabled="true"]), [role="tab"]'
-      );
-      if (!btn) return;
       if (btn.hasAttribute('data-no-ripple') || btn.hasAttribute('data-liquid-btn')) {
         return;
       }

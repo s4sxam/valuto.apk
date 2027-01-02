@@ -1,6 +1,7 @@
 import React from 'react';
 import { Lock } from 'lucide-react';
 import { SpaceType } from '../types/models';
+import { playToggle } from '../utils/soundFx';
 
 interface SpaceToggleProps {
   active: SpaceType;
@@ -11,6 +12,13 @@ const BUTTER_EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
 
 export const SpaceToggle: React.FC<SpaceToggleProps> = ({ active, onToggle }) => {
   const isPersonal = active === SpaceType.PERSONAL;
+
+  const handleSelect = (space: SpaceType) => {
+    if (space !== active) {
+      playToggle(space === SpaceType.PERSONAL);
+    }
+    onToggle(space);
+  };
 
   return (
     <div
@@ -46,8 +54,9 @@ export const SpaceToggle: React.FC<SpaceToggleProps> = ({ active, onToggle }) =>
         type="button"
         role="tab"
         aria-selected={!isPersonal}
-        onClick={() => onToggle(SpaceType.FAMILY)}
-        className={`relative z-10 flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-full px-4 text-sm font-semibold whitespace-nowrap shrink-0 transition-[color,transform] duration-[320ms] ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.96] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-family-blue ${
+        data-no-sound="true"
+        onClick={() => handleSelect(SpaceType.FAMILY)}
+        className={`relative z-10 flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-full px-4 text-sm font-semibold whitespace-nowrap shrink-0 transition-[color,transform] duration-[320ms] ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.94] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-family-blue ${
           !isPersonal
             ? 'text-white'
             : 'text-text-secondary hover:text-text-primary'
@@ -68,8 +77,9 @@ export const SpaceToggle: React.FC<SpaceToggleProps> = ({ active, onToggle }) =>
         type="button"
         role="tab"
         aria-selected={isPersonal}
-        onClick={() => onToggle(SpaceType.PERSONAL)}
-        className={`relative z-10 flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-full px-4 text-sm font-semibold whitespace-nowrap shrink-0 transition-[color,transform] duration-[320ms] ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.96] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-personal-purple ${
+        data-no-sound="true"
+        onClick={() => handleSelect(SpaceType.PERSONAL)}
+        className={`relative z-10 flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-full px-4 text-sm font-semibold whitespace-nowrap shrink-0 transition-[color,transform] duration-[320ms] ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.94] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-personal-purple ${
           isPersonal
             ? 'text-white'
             : 'text-text-secondary hover:text-text-primary'

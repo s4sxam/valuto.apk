@@ -59,6 +59,7 @@ function forwardSnapshotError(
 
 const VALID_SOURCES: IncomeSource[] = [
   'SALARY',
+  'POCKET_MONEY',
   'FREELANCE',
   'BUSINESS',
   'REFUND',

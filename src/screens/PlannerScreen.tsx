@@ -32,6 +32,7 @@ import {
   PlanPriority,
   Reminder,
   ReminderFrequency,
+  SpaceType,
 } from '../types/models';
 import { sumAmounts } from '../domain/money';
 import { formatDatabaseActionError } from '../utils/dataSanitizers';
@@ -66,6 +67,7 @@ export const PlannerScreen: React.FC = () => {
     vaults,
     trips,
     receipts,
+    family,
     categories,
     remaining,
     currentBudget,
@@ -96,6 +98,12 @@ export const PlannerScreen: React.FC = () => {
   const [planFilter, setPlanFilter] = useState<PlanFilter>('active');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [spacePrompt, setSpacePrompt] = useState<
+    | { kind: 'reminder'; item: Reminder }
+    | { kind: 'plan'; item: FuturePlan }
+    | null
+  >(null);
+  const [promptSpace, setPromptSpace] = useState<SpaceType>(SpaceType.PERSONAL);
 
   React.useEffect(() => {
     if (pendingPlannerTab) {
@@ -419,7 +427,7 @@ export const PlannerScreen: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setBillView('all')}
-                  className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-all active:scale-95 ${
+                  className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-[transform,background-color,color,border-color,width] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-95 ${
                     billView === 'all'
                       ? 'bg-saffron text-white shadow-sm'
                       : 'text-text-secondary hover:text-text-primary'
@@ -431,7 +439,7 @@ export const PlannerScreen: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setBillView('subscriptions')}
-                  className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-all active:scale-95 ${
+                  className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-[transform,background-color,color,border-color,width] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-95 ${
                     billView === 'subscriptions'
                       ? 'bg-saffron text-white shadow-sm'
                       : 'text-text-secondary hover:text-text-primary'
@@ -507,7 +515,7 @@ export const PlannerScreen: React.FC = () => {
                         setRDueDay(tpl.dueDay);
                         setRCategory(tpl.categoryName);
                       }}
-                      className="glass-panel-subtle shrink-0 rounded-xl px-3 py-1.5 text-xs font-semibold text-text-primary transition-all hover:bg-surface-variant whitespace-nowrap"
+                      className="glass-panel-subtle shrink-0 rounded-xl px-3 py-1.5 text-xs font-semibold text-text-primary transition-[transform,background-color,color,border-color,width] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-surface-variant whitespace-nowrap"
                     >
                       {tpl.title}
                     </button>
@@ -624,7 +632,7 @@ export const PlannerScreen: React.FC = () => {
                 <button
                   type="submit"
                   disabled={saving}
-                  className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-saffron text-sm font-bold text-white shadow-[0_6px_18px_rgba(255,107,0,0.28)] transition-all hover:bg-saffron-dark active:scale-[0.98] disabled:opacity-60"
+                  className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-saffron text-sm font-bold text-white shadow-[0_6px_18px_rgba(255,107,0,0.28)] transition-[transform,background-color,color,border-color,width] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-saffron-dark active:scale-[0.98] disabled:opacity-60"
                 >
                   {saving ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
@@ -771,11 +779,16 @@ export const PlannerScreen: React.FC = () => {
                               <button
                                 type="button"
                                 disabled={isBusy}
-                                onClick={() =>
-                                  void runAction(r.id, () =>
-                                    toggleReminderPaid(r, true)
-                                  )
-                                }
+                                onClick={() => {
+                                  if (family) {
+                                    setPromptSpace(SpaceType.PERSONAL);
+                                    setSpacePrompt({ kind: 'reminder', item: r });
+                                  } else {
+                                    void runAction(r.id, () =>
+                                      toggleReminderPaid(r, true, SpaceType.PERSONAL)
+                                    );
+                                  }
+                                }}
                                 className="inline-flex h-8 items-center gap-1 rounded-xl bg-deep-green px-3 text-xs font-bold text-white shadow-sm transition-colors hover:bg-[#15703e]"
                               >
                                 {isBusy ? (
@@ -853,7 +866,7 @@ export const PlannerScreen: React.FC = () => {
                 </div>
                 <div className="h-2 w-full overflow-hidden rounded-full bg-white/15">
                   <div
-                    className="h-full rounded-full bg-gradient-to-r from-saffron to-saffron-light transition-all duration-500 ease-out"
+                    className="h-full rounded-full bg-gradient-to-r from-saffron to-saffron-light transition-[width] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
                     style={{ width: `${planSummary.overallPct}%` }}
                   />
                 </div>
@@ -903,7 +916,7 @@ export const PlannerScreen: React.FC = () => {
                         setPMonthly(tpl.monthly);
                         setPCategory(tpl.categoryName);
                       }}
-                      className="glass-panel-subtle shrink-0 rounded-xl px-3 py-1.5 text-xs font-semibold text-text-primary transition-all hover:bg-surface-variant whitespace-nowrap"
+                      className="glass-panel-subtle shrink-0 rounded-xl px-3 py-1.5 text-xs font-semibold text-text-primary transition-[transform,background-color,color,border-color,width] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-surface-variant whitespace-nowrap"
                     >
                       {tpl.title}
                     </button>
@@ -1055,7 +1068,7 @@ export const PlannerScreen: React.FC = () => {
                 <button
                   type="submit"
                   disabled={saving}
-                  className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-saffron text-sm font-bold text-white shadow-[0_6px_18px_rgba(255,107,0,0.28)] transition-all hover:bg-saffron-dark active:scale-[0.98] disabled:opacity-60"
+                  className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-saffron text-sm font-bold text-white shadow-[0_6px_18px_rgba(255,107,0,0.28)] transition-[transform,background-color,color,border-color,width] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-saffron-dark active:scale-[0.98] disabled:opacity-60"
                 >
                   {saving ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
@@ -1083,7 +1096,7 @@ export const PlannerScreen: React.FC = () => {
                     key={key}
                     type="button"
                     onClick={() => setPlanFilter(key)}
-                    className={`h-8 shrink-0 rounded-xl px-3 text-xs font-semibold transition-all whitespace-nowrap ${
+                    className={`h-8 shrink-0 rounded-xl px-3 text-xs font-semibold transition-[transform,background-color,color,border-color,width] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] whitespace-nowrap ${
                       planFilter === key
                         ? 'bg-[#141527] text-white dark:bg-saffron'
                         : 'glass-panel-subtle text-text-secondary hover:bg-surface-variant hover:text-text-primary'
@@ -1228,7 +1241,7 @@ export const PlannerScreen: React.FC = () => {
                         </div>
                         <div className="h-2 w-full overflow-hidden rounded-full bg-divider">
                           <div
-                            className={`h-full rounded-full transition-all duration-500 ease-out ${
+                            className={`h-full rounded-full transition-[width] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                               plan.purchased || isReady
                                 ? 'bg-deep-green'
                                 : 'bg-gradient-to-r from-family-blue to-personal-purple'
@@ -1255,7 +1268,7 @@ export const PlannerScreen: React.FC = () => {
                                     contributePlan(plan, amt)
                                   )
                                 }
-                                className="glass-panel-subtle h-8 rounded-lg px-2.5 text-[11px] font-bold tabular-nums text-text-primary transition-all hover:bg-surface-variant"
+                                className="glass-panel-subtle h-8 rounded-lg px-2.5 text-[11px] font-bold tabular-nums text-text-primary transition-[transform,background-color,color,border-color,width] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-surface-variant"
                               >
                                 +{amt >= 1000 ? `${amt / 1000}k` : amt}
                               </button>
@@ -1263,11 +1276,16 @@ export const PlannerScreen: React.FC = () => {
                           <button
                             type="button"
                             disabled={isBusy}
-                            onClick={() =>
-                              void runAction(plan.id, () =>
-                                purchasePlan(plan, true)
-                              )
-                            }
+                            onClick={() => {
+                              if (family) {
+                                setPromptSpace(SpaceType.PERSONAL);
+                                setSpacePrompt({ kind: 'plan', item: plan });
+                              } else {
+                                void runAction(plan.id, () =>
+                                  purchasePlan(plan, true, SpaceType.PERSONAL)
+                                );
+                              }
+                            }}
                             className="ml-auto inline-flex h-8 items-center gap-1 rounded-lg bg-[#141527] px-3 text-[11px] font-bold text-white transition-colors hover:bg-deep-green dark:bg-saffron dark:hover:bg-deep-green"
                           >
                             {isBusy ? (
@@ -1302,6 +1320,91 @@ export const PlannerScreen: React.FC = () => {
           />
         )}
       </main>
+      {spacePrompt && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="planner-space-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm"
+          onClick={() => setSpacePrompt(null)}
+        >
+          <div
+            className="glass-panel w-full max-w-sm rounded-3xl p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2 id="planner-space-title" className="text-base font-extrabold text-text-primary">
+              Log to Personal or Family?
+            </h2>
+            <p className="mt-1 text-xs text-text-secondary">
+              Choose which ledger should record{' '}
+              <span className="font-semibold text-text-primary">{spacePrompt.item.title}</span> (
+              {formatRupees(
+                spacePrompt.kind === 'reminder'
+                  ? spacePrompt.item.amount
+                  : spacePrompt.item.targetAmount
+              )}
+              ).
+            </p>
+            <div className="mt-4 grid grid-cols-2 gap-2" role="radiogroup" aria-label="Target ledger">
+              <button
+                type="button"
+                role="radio"
+                aria-checked={promptSpace === SpaceType.PERSONAL}
+                onClick={() => setPromptSpace(SpaceType.PERSONAL)}
+                className={`h-10 rounded-xl border text-xs font-bold transition-colors ${
+                  promptSpace === SpaceType.PERSONAL
+                    ? 'border-personal-purple bg-personal-purple text-white'
+                    : 'border-divider bg-surface-variant/60 text-text-secondary hover:text-text-primary'
+                }`}
+              >
+                Personal
+              </button>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={promptSpace === SpaceType.FAMILY}
+                onClick={() => setPromptSpace(SpaceType.FAMILY)}
+                className={`h-10 rounded-xl border text-xs font-bold transition-colors ${
+                  promptSpace === SpaceType.FAMILY
+                    ? 'border-family-blue bg-family-blue text-white'
+                    : 'border-divider bg-surface-variant/60 text-text-secondary hover:text-text-primary'
+                }`}
+              >
+                Family
+              </button>
+            </div>
+            <div className="mt-4 flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setSpacePrompt(null)}
+                className="h-10 flex-1 rounded-xl border border-divider bg-surface-variant/70 text-xs font-bold text-text-secondary hover:text-text-primary"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const chosen = spacePrompt;
+                  const target = promptSpace;
+                  setSpacePrompt(null);
+                  if (chosen.kind === 'reminder') {
+                    void runAction(chosen.item.id, () =>
+                      toggleReminderPaid(chosen.item, true, target)
+                    );
+                  } else {
+                    void runAction(chosen.item.id, () =>
+                      purchasePlan(chosen.item, true, target)
+                    );
+                  }
+                }}
+                className="h-10 flex-1 rounded-xl bg-deep-green text-xs font-bold text-white hover:bg-[#15703e]"
+              >
+                Confirm &amp; Log
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

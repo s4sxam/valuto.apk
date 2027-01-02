@@ -36,6 +36,12 @@ describe('parseQuickEntry', () => {
     expect(parsed?.dateStr).toBe('2026-12-30');
   });
 
+  it('picks the total amount over quantities and avoids matching rs inside words', () => {
+    expect(parseQuickEntry('Burgers 2 for 450', fixedNow)?.amount).toBe(450);
+    expect(parseQuickEntry('Beers 3 1200 cash', fixedNow)?.amount).toBe(1200);
+    expect(parseQuickEntry('Lunch for 4 people 900', fixedNow)?.amount).toBe(900);
+  });
+
   it('returns null when no valid amount exists', () => {
     expect(parseQuickEntry('Lunch with friends', fixedNow)).toBeNull();
   });

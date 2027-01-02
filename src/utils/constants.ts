@@ -9,6 +9,7 @@ export const BAR_COLORS = [
   '#9333EA',
   '#1B8A4E',
   '#EA580C',
+  '#6366F1',
 ];
 
 export const DEFAULT_CATEGORIES: Category[] = [
@@ -20,6 +21,7 @@ export const DEFAULT_CATEGORIES: Category[] = [
   { id: 'cat_6', name: 'Festival', emoji: 'icon:festival', colorHex: '#9333EA', isDefault: true },
   { id: 'cat_7', name: 'Vegetables', emoji: 'icon:vegetables', colorHex: '#1B8A4E', isDefault: true },
   { id: 'cat_8', name: 'Snacks', emoji: 'icon:snacks', colorHex: '#EA580C', isDefault: true },
+  { id: 'cat_9', name: 'Education', emoji: 'icon:graduation', colorHex: '#6366F1', isDefault: true },
 ];
 
 export const MAX_EXPENSE_AMOUNT = 999_999;

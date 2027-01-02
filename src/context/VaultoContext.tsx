@@ -56,6 +56,7 @@ import {
 } from '../utils/dataSanitizers';
 import { generateId, getDaysInMonth, isCurrentRealMonth } from '../utils/formatters';
 import { deleteReceiptPhotoLocal } from '../utils/receiptStorage';
+import { playCoin, playDelete, playSuccess } from '../utils/soundFx';
 
 export interface ToastMessage {
   id: number;
@@ -160,6 +161,19 @@ interface VaultoContextValue {
     spentAt?: number,
     paymentMethod?: PaymentMethod
   ) => Promise<void>;
+  addExpenseWithSplit: (
+    category: Category,
+    amount: number,
+    note: string,
+    spentAt: number,
+    paymentMethod: PaymentMethod | undefined,
+    splitInput: {
+      title: string;
+      totalAmount: number;
+      paidBy: string;
+      participants: SplitParticipant[];
+    }
+  ) => Promise<void>;
   addSplitExpensesBatch: (
     lines: readonly {
       category: Category;
@@ -202,7 +216,11 @@ interface VaultoContextValue {
       note: string;
     }
   ) => Promise<void>;
-  toggleReminderPaid: (reminder: Reminder, markAsExpense?: boolean) => Promise<void>;
+  toggleReminderPaid: (
+    reminder: Reminder,
+    markAsExpense?: boolean,
+    targetSpace?: SpaceType
+  ) => Promise<void>;
   deleteReminder: (reminderId: string) => Promise<void>;
   addPlan: (input: {
     title: string;
@@ -230,7 +248,11 @@ interface VaultoContextValue {
     }
   ) => Promise<void>;
   contributePlan: (plan: FuturePlan, delta: number) => Promise<void>;
-  purchasePlan: (plan: FuturePlan, logExpense: boolean) => Promise<void>;
+  purchasePlan: (
+    plan: FuturePlan,
+    logExpense: boolean,
+    targetSpace?: SpaceType
+  ) => Promise<void>;
   deletePlan: (planId: string) => Promise<void>;
   addVault: (input: {
     title: string;
@@ -894,9 +916,9 @@ export const VaultoProvider: React.FC<{ children: React.ReactNode }> = ({
   // Subscribe to expenses for active space, month, and year
   const activeFamilyId = family?.id ?? '';
   useEffect(() => {
+    setExpenses([]);
     if (!uid) {
-      setExpenses([]);
-      return;
+      return undefined;
     }
     if (activeSpace === SpaceType.PERSONAL) {
       return budgetRepository.subscribePersonalExpenses(
@@ -916,7 +938,6 @@ export const VaultoProvider: React.FC<{ children: React.ReactNode }> = ({
         handleSubscriptionError
       );
     }
-    setExpenses([]);
     return undefined;
   }, [uid, activeFamilyId, activeSpace, month, year, handleSubscriptionError]);
 
@@ -1365,8 +1386,55 @@ export const VaultoProvider: React.FC<{ children: React.ReactNode }> = ({
         spentAt: safeSpentAt,
         paymentMethod,
       });
+      playSuccess();
     },
     [uid, activeFamilyId, activeSpace, profile, authUser, month, year]
+  );
+
+  const addExpenseWithSplit = useCallback(
+    async (
+      category: Category,
+      amount: number,
+      note: string,
+      spentAt: number,
+      paymentMethod: PaymentMethod | undefined,
+      splitInput: {
+        title: string;
+        totalAmount: number;
+        paidBy: string;
+        participants: SplitParticipant[];
+      }
+    ) => {
+      if (!uid) return;
+      if (activeSpace === SpaceType.FAMILY && !activeFamilyId) {
+        throw new Error('Join or create a family space before adding a family expense.');
+      }
+      const safeSpentAt = sanitizeEpochMs(spentAt);
+      const d = new Date(safeSpentAt);
+      await budgetRepository.addExpenseWithSplit(
+        uid,
+        {
+          spaceType: activeSpace,
+          familyId: activeSpace === SpaceType.FAMILY ? activeFamilyId : '',
+          userId: uid,
+          userName: profile?.name || authUser?.displayName || 'Member',
+          userEmoji: profile?.emoji || 'avatar:family',
+          categoryId: category.id,
+          categoryName: category.name,
+          categoryEmoji: category.emoji,
+          amount,
+          note: note.trim(),
+          month: d.getMonth() + 1,
+          year: d.getFullYear(),
+          spentAt: safeSpentAt,
+          paymentMethod,
+        },
+        splitInput
+      );
+      playSuccess();
+      showToast('Split saved to history');
+    },
+    [uid, activeFamilyId, activeSpace, profile, authUser, showToast]
   );
 
   const addSplitExpensesBatch = useCallback(
@@ -1411,6 +1479,7 @@ export const VaultoProvider: React.FC<{ children: React.ReactNode }> = ({
           paymentMethod,
         }))
       );
+      playSuccess();
     },
     [uid, activeFamilyId, activeSpace, profile, authUser, month, year]
   );
@@ -1437,6 +1506,7 @@ export const VaultoProvider: React.FC<{ children: React.ReactNode }> = ({
         spentAt: safeSpentAt,
         paymentMethod,
       });
+      playSuccess();
       showToast('Expense updated');
     },
     [showToast]
@@ -1448,6 +1518,7 @@ export const VaultoProvider: React.FC<{ children: React.ReactNode }> = ({
         expenses.find((e) => e.id === id) ??
         familyExpenses.find((e) => e.id === id);
       await budgetRepository.deleteExpense(id);
+      playDelete();
       if (target) {
         showToast('Expense removed', 'info', {
           label: 'Undo',
@@ -1546,7 +1617,11 @@ export const VaultoProvider: React.FC<{ children: React.ReactNode }> = ({
   );
 
   const toggleReminderPaid = useCallback(
-    async (reminder: Reminder, markAsExpense = false) => {
+    async (
+      reminder: Reminder,
+      markAsExpense = false,
+      targetSpace: SpaceType = SpaceType.PERSONAL
+    ) => {
       if (!uid) return;
       if (reminderBusyRef.current.has(reminder.id)) return;
       reminderBusyRef.current.add(reminder.id);
@@ -1568,24 +1643,27 @@ export const VaultoProvider: React.FC<{ children: React.ReactNode }> = ({
           return;
         }
 
-        if (markAsExpense && activeSpace === SpaceType.FAMILY && !activeFamilyId) {
+        if (markAsExpense && targetSpace === SpaceType.FAMILY && !activeFamilyId) {
           throw new Error('Join or create a family space before logging a family expense.');
         }
 
-        await plannerRepository.setReminderOccurrenceState(uid, reminder.id, {
+        const occurrencePatch = {
           lastPaidMonth: patch.lastPaidMonth,
           paidOccurrenceKeys: patch.paidOccurrenceKeys,
           skippedOccurrenceKeys: patch.skippedOccurrenceKeys,
           completed: patch.completed,
-        });
+        };
+
         if (markAsExpense) {
           const matchedCat =
             categories.find((c) => c.name === reminder.categoryName) ??
             categories.find((c) => c.id === 'bills') ??
             categories[0];
-          await budgetRepository.addExpense({
-            spaceType: activeSpace,
-            familyId: activeSpace === SpaceType.FAMILY ? activeFamilyId : '',
+          const spentAt = Date.now();
+          const d = new Date(spentAt);
+          await plannerRepository.markReminderPaidWithExpense(uid, reminder.id, occurrencePatch, {
+            spaceType: targetSpace,
+            familyId: targetSpace === SpaceType.FAMILY ? activeFamilyId : '',
             userId: uid,
             userName: profile?.name || authUser?.displayName || 'Member',
             userEmoji: profile?.emoji || 'avatar:family',
@@ -1594,18 +1672,24 @@ export const VaultoProvider: React.FC<{ children: React.ReactNode }> = ({
             categoryEmoji: reminder.categoryEmoji,
             amount: reminder.amount,
             note: `${reminder.title} (Bill)`.slice(0, 100),
-            month: patch.dueDate.month,
-            year: patch.dueDate.year,
+            month: d.getMonth() + 1,
+            year: d.getFullYear(),
+            spentAt,
           });
-          showToast('Paid and logged as expense');
+          showToast(
+            targetSpace === SpaceType.FAMILY
+              ? 'Paid and logged to Family'
+              : 'Paid and logged to Personal'
+          );
         } else {
+          await plannerRepository.setReminderOccurrenceState(uid, reminder.id, occurrencePatch);
           showToast(reminder.frequency === 'ONCE' ? 'Marked completed' : 'Marked as paid');
         }
       } finally {
         reminderBusyRef.current.delete(reminder.id);
       }
     },
-    [uid, categories, activeSpace, activeFamilyId, profile, authUser, showToast]
+    [uid, categories, activeFamilyId, profile, authUser, showToast]
   );
 
   const deleteReminder = useCallback(
@@ -1693,22 +1777,21 @@ export const VaultoProvider: React.FC<{ children: React.ReactNode }> = ({
   );
 
   const purchasePlan = useCallback(
-    async (plan: FuturePlan, logExpense: boolean) => {
+    async (
+      plan: FuturePlan,
+      logExpense: boolean,
+      targetSpace: SpaceType = SpaceType.PERSONAL
+    ) => {
       if (!uid || plan.purchased) return;
       if (planBusyRef.current.has(plan.id)) return;
-      if (logExpense && activeSpace === SpaceType.FAMILY && !activeFamilyId) {
+      if (logExpense && targetSpace === SpaceType.FAMILY && !activeFamilyId) {
         throw new Error('Join or create a family space before logging a family expense.');
       }
       planBusyRef.current.add(plan.id);
       try {
         const exceedsMax = logExpense && plan.targetAmount > MAX_EXPENSE_AMOUNT;
-        await plannerRepository.markPlanPurchased(
-          uid,
-          plan.id,
-          true,
-          plan.targetAmount
-        );
         if (logExpense && exceedsMax) {
+          await plannerRepository.markPlanPurchased(uid, plan.id, true, plan.targetAmount);
           showToast(
             `${plan.title} marked purchased. Expense not logged because amount exceeds ₹${MAX_EXPENSE_AMOUNT.toLocaleString('en-IN')}.`,
             'warning'
@@ -1718,9 +1801,11 @@ export const VaultoProvider: React.FC<{ children: React.ReactNode }> = ({
             categories.find((c) => c.name === plan.categoryName) ??
             categories.find((c) => c.id === 'shopping') ??
             categories[0];
-          await budgetRepository.addExpense({
-            spaceType: activeSpace,
-            familyId: activeSpace === SpaceType.FAMILY ? activeFamilyId : '',
+          const spentAt = Date.now();
+          const d = new Date(spentAt);
+          await plannerRepository.purchasePlanWithExpense(uid, plan.id, plan.targetAmount, {
+            spaceType: targetSpace,
+            familyId: targetSpace === SpaceType.FAMILY ? activeFamilyId : '',
             userId: uid,
             userName: profile?.name || authUser?.displayName || 'Member',
             userEmoji: profile?.emoji || 'avatar:family',
@@ -1729,18 +1814,24 @@ export const VaultoProvider: React.FC<{ children: React.ReactNode }> = ({
             categoryEmoji: plan.categoryEmoji,
             amount: plan.targetAmount,
             note: `${plan.title} (Planned Buy)`.slice(0, 100),
-            month,
-            year,
+            month: d.getMonth() + 1,
+            year: d.getFullYear(),
+            spentAt,
           });
-          showToast(`Purchased and logged ${plan.title}`);
+          showToast(
+            targetSpace === SpaceType.FAMILY
+              ? `Purchased and logged ${plan.title} to Family`
+              : `Purchased and logged ${plan.title} to Personal`
+          );
         } else {
+          await plannerRepository.markPlanPurchased(uid, plan.id, true, plan.targetAmount);
           showToast(`${plan.title} marked purchased`);
         }
       } finally {
         planBusyRef.current.delete(plan.id);
       }
     },
-    [uid, categories, activeSpace, activeFamilyId, profile, authUser, month, year, showToast]
+    [uid, categories, activeFamilyId, profile, authUser, showToast]
   );
 
   const deletePlan = useCallback(
@@ -1821,22 +1912,23 @@ export const VaultoProvider: React.FC<{ children: React.ReactNode }> = ({
       }
       vaultBusyRef.current.add(vault.id);
       try {
+        const spentAt = Date.now();
         const result = applyVaultTransaction(vault, {
           id: generateId(),
           type: input.type,
           amount: input.amount,
           note: input.note,
-          createdAt: Date.now(),
+          createdAt: spentAt,
         });
-        await plannerRepository.transactVault(
-          uid,
-          vault.id,
-          result.nextAmount,
-          result.nextActivity
-        );
 
         if (shouldLogExpense) {
           if (input.amount > MAX_EXPENSE_AMOUNT) {
+            await plannerRepository.transactVault(
+              uid,
+              vault.id,
+              result.nextAmount,
+              result.nextActivity
+            );
             showToast(
               `Added to ${vault.title}. Expense not logged (exceeds ₹${MAX_EXPENSE_AMOUNT.toLocaleString('en-IN')}).`,
               'warning'
@@ -1846,30 +1938,46 @@ export const VaultoProvider: React.FC<{ children: React.ReactNode }> = ({
               categories.find((c) => c.emoji === vault.categoryEmoji) ??
               categories.find((c) => c.id === 'other') ??
               categories[0];
-            await budgetRepository.addExpense({
-              spaceType: vault.spaceType,
-              familyId: vault.spaceType === SpaceType.FAMILY ? activeFamilyId : '',
-              userId: uid,
-              userName: profile?.name || authUser?.displayName || 'Member',
-              userEmoji: profile?.emoji || 'avatar:family',
-              categoryId: matchedCat?.id || 'other',
-              categoryName: matchedCat?.name || 'Other',
-              categoryEmoji: vault.categoryEmoji || matchedCat?.emoji || 'icon:tag',
-              amount: input.amount,
-              note: `${vault.title} (Vault Deposit)`.slice(0, 100),
-              month,
-              year,
-            });
+            const d = new Date(spentAt);
+            await plannerRepository.transactVaultWithExpense(
+              uid,
+              vault.id,
+              result.nextAmount,
+              result.nextActivity,
+              {
+                spaceType: vault.spaceType,
+                familyId: vault.spaceType === SpaceType.FAMILY ? activeFamilyId : '',
+                userId: uid,
+                userName: profile?.name || authUser?.displayName || 'Member',
+                userEmoji: profile?.emoji || 'avatar:family',
+                categoryId: matchedCat?.id || 'other',
+                categoryName: matchedCat?.name || 'Other',
+                categoryEmoji: vault.categoryEmoji || matchedCat?.emoji || 'icon:tag',
+                amount: input.amount,
+                note: `${vault.title} (Vault Deposit)`.slice(0, 100),
+                month: d.getMonth() + 1,
+                year: d.getFullYear(),
+                spentAt,
+              }
+            );
             showToast(`Added to ${vault.title} & logged expense`);
           }
-        } else if (input.type === 'DEPOSIT') {
-          if (result.nextAmount >= vault.targetAmount) {
-            showToast(`${vault.title} goal reached!`);
-          } else {
-            showToast(`Added to ${vault.title}`);
-          }
         } else {
-          showToast(`Withdrew from ${vault.title}`, 'info');
+          await plannerRepository.transactVault(
+            uid,
+            vault.id,
+            result.nextAmount,
+            result.nextActivity
+          );
+          if (input.type === 'DEPOSIT') {
+            if (result.nextAmount >= vault.targetAmount) {
+              showToast(`${vault.title} goal reached!`);
+            } else {
+              showToast(`Added to ${vault.title}`);
+            }
+          } else {
+            showToast(`Withdrew from ${vault.title}`, 'info');
+          }
         }
       } finally {
         vaultBusyRef.current.delete(vault.id);
@@ -1881,8 +1989,6 @@ export const VaultoProvider: React.FC<{ children: React.ReactNode }> = ({
       categories,
       profile,
       authUser,
-      month,
-      year,
       showToast,
     ]
   );
@@ -1915,7 +2021,10 @@ export const VaultoProvider: React.FC<{ children: React.ReactNode }> = ({
         month: d.getMonth() + 1,
         year: d.getFullYear(),
       });
-      showToast('Income logged');
+      playCoin();
+      showToast(
+        input.source === 'POCKET_MONEY' ? 'Pocket money logged' : 'Income logged'
+      );
     },
     [uid, showToast]
   );
@@ -1949,6 +2058,7 @@ export const VaultoProvider: React.FC<{ children: React.ReactNode }> = ({
     async (incomeId: string) => {
       if (!uid) return;
       await financeRepository.deleteIncome(uid, incomeId);
+      playDelete();
       showToast('Income removed', 'info');
     },
     [uid, showToast]
@@ -2312,6 +2422,7 @@ export const VaultoProvider: React.FC<{ children: React.ReactNode }> = ({
       updateFamilyBudget,
       setPersonalBudget,
       addExpense,
+      addExpenseWithSplit,
       addSplitExpensesBatch,
       updateExpense,
       deleteExpense,
@@ -2425,6 +2536,7 @@ export const VaultoProvider: React.FC<{ children: React.ReactNode }> = ({
       updateFamilyBudget,
       setPersonalBudget,
       addExpense,
+      addExpenseWithSplit,
       addSplitExpensesBatch,
       updateExpense,
       deleteExpense,

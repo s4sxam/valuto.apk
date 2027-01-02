@@ -3,12 +3,15 @@ import { BottomDock } from './components/BottomDock';
 import { ClickRipple } from './components/ClickRipple';
 import { CommandPaletteModal } from './components/CommandPaletteModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { FloatingNotifications } from './components/FloatingNotifications';
 import { GlassToast } from './components/GlassToast';
 import { KeyboardShortcutsModal } from './components/KeyboardShortcutsModal';
 import { ScreenSkeletonFallback, VaultoSplashLoader } from './components/LoadingScreen';
-import { OfflineIndicator } from './components/OfflineIndicator';
+import { NotificationCenterModal } from './components/NotificationCenterModal';
 import { PinLockOverlay } from './components/PinLockOverlay';
+import { NotificationProvider, useNotifications } from './context/NotificationContext';
 import { VaultoProvider, useVaulto } from './context/VaultoContext';
+import { LoginScreen } from './screens/LoginScreen';
 import { AppRoute, Expense, ExpenseTemplate, PaymentMethod, SpaceType } from './types/models';
 import {
   hideNativeSplash,
@@ -18,35 +21,59 @@ import {
 import { getAutoLockDelayMs, readPinLockConfig } from './utils/pinLock';
 import { countActionableReminders } from './utils/reminderStatus';
 
+async function importWithRetry<T>(importer: () => Promise<T>): Promise<T> {
+  try {
+    return await importer();
+  } catch {
+    await new Promise((r) => window.setTimeout(r, 250));
+    return importer();
+  }
+}
+
 const AddExpenseScreen = lazy(() =>
-  import('./screens/AddExpenseScreen').then((m) => ({ default: m.AddExpenseScreen }))
+  importWithRetry(() => import('./screens/AddExpenseScreen')).then((m) => ({
+    default: m.AddExpenseScreen,
+  }))
 );
 const AnalyticsScreen = lazy(() =>
-  import('./screens/AnalyticsScreen').then((m) => ({ default: m.AnalyticsScreen }))
+  importWithRetry(() => import('./screens/AnalyticsScreen')).then((m) => ({
+    default: m.AnalyticsScreen,
+  }))
 );
 const FamilyScreen = lazy(() =>
-  import('./screens/FamilyScreen').then((m) => ({ default: m.FamilyScreen }))
+  importWithRetry(() => import('./screens/FamilyScreen')).then((m) => ({
+    default: m.FamilyScreen,
+  }))
 );
 const FamilySetupScreen = lazy(() =>
-  import('./screens/FamilySetupScreen').then((m) => ({ default: m.FamilySetupScreen }))
+  importWithRetry(() => import('./screens/FamilySetupScreen')).then((m) => ({
+    default: m.FamilySetupScreen,
+  }))
 );
 const HomeScreen = lazy(() =>
-  import('./screens/HomeScreen').then((m) => ({ default: m.HomeScreen }))
-);
-const LoginScreen = lazy(() =>
-  import('./screens/LoginScreen').then((m) => ({ default: m.LoginScreen }))
+  importWithRetry(() => import('./screens/HomeScreen')).then((m) => ({
+    default: m.HomeScreen,
+  }))
 );
 const PlannerScreen = lazy(() =>
-  import('./screens/PlannerScreen').then((m) => ({ default: m.PlannerScreen }))
+  importWithRetry(() => import('./screens/PlannerScreen')).then((m) => ({
+    default: m.PlannerScreen,
+  }))
 );
 const ProfileSetupScreen = lazy(() =>
-  import('./screens/ProfileSetupScreen').then((m) => ({ default: m.ProfileSetupScreen }))
+  importWithRetry(() => import('./screens/ProfileSetupScreen')).then((m) => ({
+    default: m.ProfileSetupScreen,
+  }))
 );
 const SettingsScreen = lazy(() =>
-  import('./screens/SettingsScreen').then((m) => ({ default: m.SettingsScreen }))
+  importWithRetry(() => import('./screens/SettingsScreen')).then((m) => ({
+    default: m.SettingsScreen,
+  }))
 );
 const ToolsScreen = lazy(() =>
-  import('./screens/ToolsScreen').then((m) => ({ default: m.ToolsScreen }))
+  importWithRetry(() => import('./screens/ToolsScreen')).then((m) => ({
+    default: m.ToolsScreen,
+  }))
 );
 
 const ROUTE_TO_HASH: Record<AppRoute, string> = {
@@ -120,6 +147,48 @@ const VaultoRouter: React.FC = () => {
   const [showCommandPalette, setShowCommandPalette] = useState(false);
   const [showShortcuts, setShowShortcuts] = useState(false);
   const hiddenAtRef = React.useRef<number | null>(null);
+  const restoreSpaceRef = React.useRef<SpaceType | null>(null);
+
+  const restorePreviousSpace = useCallback(() => {
+    if (restoreSpaceRef.current !== null) {
+      setSpace(restoreSpaceRef.current);
+      restoreSpaceRef.current = null;
+    }
+  }, [setSpace]);
+
+  const openAddExpense = useCallback(
+    (options: {
+      returnRoute: AppRoute;
+      targetSpace?: SpaceType;
+      draft?: {
+        amount: string;
+        note: string;
+        categoryId?: string;
+        paymentMethod?: PaymentMethod;
+        dateStr?: string;
+      };
+      expense?: Expense | null;
+    }) => {
+      const nextSpace = options.targetSpace;
+      if (nextSpace && nextSpace !== activeSpace) {
+        if (restoreSpaceRef.current === null) {
+          restoreSpaceRef.current = activeSpace;
+        }
+        setSpace(nextSpace);
+      } else if (restoreSpaceRef.current === null) {
+        restoreSpaceRef.current = activeSpace;
+      }
+      setDraftExpense(options.draft ?? { amount: '', note: '' });
+      setEditingExpense(options.expense ?? null);
+      setExpenseReturnRoute(options.returnRoute);
+      if (typeof window !== 'undefined' && window.location.hash !== ROUTE_TO_HASH.add_expense) {
+        window.history.pushState(null, '', ROUTE_TO_HASH.add_expense);
+      }
+      setRoute('add_expense');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    [activeSpace, setSpace]
+  );
 
   useEffect(() => {
     const onVisibility = () => {
@@ -151,6 +220,12 @@ const VaultoRouter: React.FC = () => {
       void hideNativeSplash();
     }
   }, [authLoading]);
+
+  const { setFlowSuppressed } = useNotifications();
+  useEffect(() => {
+    const busy = pinLocked || route === 'add_expense' || showCommandPalette || showShortcuts;
+    setFlowSuppressed('app_flow', busy);
+  }, [pinLocked, route, showCommandPalette, showShortcuts, setFlowSuppressed]);
 
   const dueCount = useMemo(
     () => countActionableReminders(reminders),
@@ -198,24 +273,32 @@ const VaultoRouter: React.FC = () => {
       if (!authUser || !profile?.profileCompleted) return;
       const target = readInitialHashRoute();
       if (target && AUTH_SCOPED_APP_ROUTES.has(target)) {
+        if (route === 'add_expense' && target !== 'add_expense') {
+          restorePreviousSpace();
+        }
         setRoute(target);
       }
     };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
-  }, [authUser, profile?.profileCompleted]);
+  }, [authUser, profile?.profileCompleted, route, restorePreviousSpace]);
 
   const navigate = useCallback(
     (target: AppRoute) => {
       if (target === 'add_expense') {
-        setDraftExpense({ amount: '', note: '' });
-        setEditingExpense(null);
-        setExpenseReturnRoute(
+        const returnRoute: AppRoute =
           route === 'family' || route === 'tools' || route === 'planner' || route === 'analytics'
             ? route
-            : 'home'
-        );
-      } else if (target === 'settings' && route !== 'settings' && route !== 'add_expense') {
+            : 'home';
+        const targetSpace =
+          route === 'family' && family ? SpaceType.FAMILY : activeSpace;
+        openAddExpense({ returnRoute, targetSpace });
+        return;
+      }
+      if (route === 'add_expense') {
+        restorePreviousSpace();
+      }
+      if (target === 'settings' && route !== 'settings' && route !== 'add_expense') {
         setSettingsReturnRoute(route);
       }
       if (typeof window !== 'undefined' && window.location.hash !== ROUTE_TO_HASH[target]) {
@@ -224,7 +307,7 @@ const VaultoRouter: React.FC = () => {
       setRoute(target);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     },
-    [route]
+    [route, family, activeSpace, openAddExpense, restorePreviousSpace]
   );
 
   // Handle Android hardware back button inside the Capacitor APK shell
@@ -244,6 +327,7 @@ const VaultoRouter: React.FC = () => {
       if (route === 'add_expense') {
         setDraftExpense({ amount: '', note: '' });
         setEditingExpense(null);
+        restorePreviousSpace();
         navigate(expenseReturnRoute);
         return true;
       }
@@ -270,6 +354,7 @@ const VaultoRouter: React.FC = () => {
     expenseReturnRoute,
     settingsReturnRoute,
     navigate,
+    restorePreviousSpace,
   ]);
 
   // Global keyboard shortcuts (desktop productivity)
@@ -341,9 +426,16 @@ const VaultoRouter: React.FC = () => {
     togglePrivacyMode,
   ]);
 
-  if (authLoading || (authUser && familyLoading)) {
-    const phase = authLoading ? 'auth' : familyLoading ? 'family' : 'boot';
-    return <VaultoSplashLoader phase={phase} />;
+  if (authLoading) {
+    return <VaultoSplashLoader phase="auth" />;
+  }
+
+  if (authUser && familyLoading) {
+    return (
+      <div className="bg-glass-mesh relative min-h-screen overflow-x-clip">
+        <ScreenSkeletonFallback />
+      </div>
+    );
   }
 
   const showDock =
@@ -383,23 +475,22 @@ const VaultoRouter: React.FC = () => {
           <HomeScreen
             onAddExpense={() => navigate('add_expense')}
             onUseTemplate={(tpl: ExpenseTemplate) => {
-              setEditingExpense(null);
-              setDraftExpense({
-                amount: String(tpl.amount),
-                note: tpl.note,
-                categoryId: tpl.categoryId,
-                paymentMethod: tpl.paymentMethod,
+              openAddExpense({
+                returnRoute: 'home',
+                draft: {
+                  amount: String(tpl.amount),
+                  note: tpl.note,
+                  categoryId: tpl.categoryId,
+                  paymentMethod: tpl.paymentMethod,
+                },
               });
-              setExpenseReturnRoute('home');
-              setRoute('add_expense');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
             onEditExpense={(expense) => {
-              setDraftExpense({ amount: '', note: '' });
-              setEditingExpense(expense);
-              setExpenseReturnRoute('home');
-              setRoute('add_expense');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
+              openAddExpense({
+                returnRoute: 'home',
+                targetSpace: expense.spaceType,
+                expense,
+              });
             }}
             onAnalytics={() => navigate('analytics')}
             onSettings={() => navigate('settings')}
@@ -414,20 +505,17 @@ const VaultoRouter: React.FC = () => {
         return (
           <FamilyScreen
             onAddFamilyExpense={() => {
-              setSpace(SpaceType.FAMILY);
-              setDraftExpense({ amount: '', note: '' });
-              setEditingExpense(null);
-              setExpenseReturnRoute('family');
-              setRoute('add_expense');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
+              openAddExpense({
+                returnRoute: 'family',
+                targetSpace: SpaceType.FAMILY,
+              });
             }}
             onEditExpense={(expense) => {
-              setSpace(SpaceType.FAMILY);
-              setDraftExpense({ amount: '', note: '' });
-              setEditingExpense(expense);
-              setExpenseReturnRoute('family');
-              setRoute('add_expense');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
+              openAddExpense({
+                returnRoute: 'family',
+                targetSpace: expense.spaceType,
+                expense,
+              });
             }}
             onOpenFamilySetup={() => navigate('family_setup')}
             onSettings={() => navigate('settings')}
@@ -449,6 +537,7 @@ const VaultoRouter: React.FC = () => {
             onBack={() => {
               setDraftExpense({ amount: '', note: '' });
               setEditingExpense(null);
+              restorePreviousSpace();
               navigate(expenseReturnRoute);
             }}
           />
@@ -459,11 +548,10 @@ const VaultoRouter: React.FC = () => {
           <AnalyticsScreen
             onBack={() => navigate('home')}
             onAddExpenseOnDate={(dateStr) => {
-              setEditingExpense(null);
-              setDraftExpense({ amount: '', note: '', dateStr });
-              setExpenseReturnRoute('analytics');
-              setRoute('add_expense');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
+              openAddExpense({
+                returnRoute: 'analytics',
+                draft: { amount: '', note: '', dateStr },
+              });
             }}
           />
         );
@@ -473,11 +561,10 @@ const VaultoRouter: React.FC = () => {
           <ToolsScreen
             onOpenPlanner={() => navigate('planner')}
             onLogSplitShare={(amount, note) => {
-              setEditingExpense(null);
-              setDraftExpense({ amount, note });
-              setExpenseReturnRoute('tools');
-              setRoute('add_expense');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
+              openAddExpense({
+                returnRoute: 'tools',
+                draft: { amount, note },
+              });
             }}
           />
         );
@@ -495,19 +582,17 @@ const VaultoRouter: React.FC = () => {
 
   return (
     <div className="bg-glass-mesh relative min-h-screen overflow-x-clip">
-      <OfflineIndicator />
-
-      {/* Lightweight GPU-friendly ambient radial glows behind glass surfaces */}
+      {/* Lightweight GPU-composited ambient radial glows behind glass surfaces */}
       <div
         aria-hidden="true"
-        className="pointer-events-none fixed -top-24 -left-24 h-96 w-96 rounded-full bg-[radial-gradient(circle,rgba(255,107,0,0.14)_0%,transparent_68%)]"
+        className="pointer-events-none fixed -top-24 -left-24 h-96 w-96 transform-gpu rounded-full bg-[radial-gradient(circle,rgba(255,107,0,0.14)_0%,transparent_68%)]"
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none fixed top-1/3 -right-28 h-[28rem] w-[28rem] rounded-full bg-[radial-gradient(circle,rgba(58,134,255,0.12)_0%,transparent_68%)]"
+        className="pointer-events-none fixed top-1/3 -right-28 h-[28rem] w-[28rem] transform-gpu rounded-full bg-[radial-gradient(circle,rgba(58,134,255,0.12)_0%,transparent_68%)]"
       />
 
-      <div key={route} className="animate-page-in relative z-10">
+      <div key={route} className="animate-page-in relative z-10 transform-gpu">
         <Suspense fallback={<ScreenFallback />}>{renderScreen()}</Suspense>
       </div>
 
@@ -522,16 +607,25 @@ const VaultoRouter: React.FC = () => {
       )}
 
       <GlassToast toast={toast} onDismiss={dismissToast} />
+      {authUser && profile?.profileCompleted && !pinLocked && (
+        <>
+          <FloatingNotifications onNavigate={navigate} />
+          <NotificationCenterModal onNavigate={navigate} />
+        </>
+      )}
       {showCommandPalette && authUser && profile?.profileCompleted && !pinLocked && (
         <CommandPaletteModal
           onClose={() => setShowCommandPalette(false)}
           onNavigate={navigate}
           onEditExpense={(expense) => {
-            setDraftExpense({ amount: '', note: '' });
-            setEditingExpense(expense);
-            setExpenseReturnRoute(route === 'analytics' || route === 'family' || route === 'planner' || route === 'tools' ? route : 'home');
-            setRoute('add_expense');
-            window.scrollTo({ top: 0, behavior: 'smooth' });
+            openAddExpense({
+              returnRoute:
+                route === 'analytics' || route === 'family' || route === 'planner' || route === 'tools'
+                  ? route
+                  : 'home',
+              targetSpace: expense.spaceType,
+              expense,
+            });
           }}
           onOpenShortcuts={() => setShowShortcuts(true)}
         />
@@ -553,7 +647,9 @@ export function App() {
   return (
     <ErrorBoundary>
       <VaultoProvider>
-        <VaultoRouter />
+        <NotificationProvider>
+          <VaultoRouter />
+        </NotificationProvider>
       </VaultoProvider>
     </ErrorBoundary>
   );

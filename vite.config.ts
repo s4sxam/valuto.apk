@@ -5,6 +5,9 @@ import { VitePWA } from 'vite-plugin-pwa';
 import project from './supabase/project.json';
 
 export default defineConfig(({ command, mode }) => ({
+  define: {
+    __APP_VERSION__: JSON.stringify(process.env.npm_package_version || '2.1.0'),
+  },
   plugins: [
     {
       name: 'valuto-content-security-policy',

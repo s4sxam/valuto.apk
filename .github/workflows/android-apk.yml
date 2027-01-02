@@ -111,8 +111,8 @@ jobs:
               src_path = 'public/icon.png'
           logo = Image.open(src_path).convert('RGBA')
 
-          bg_hex = '#141527'
-          bg_rgba = (20, 21, 39, 255)
+          bg_hex = '#FF6B00'
+          bg_rgba = (255, 107, 0, 255)
 
           launcher_sizes = {
               'mipmap-mdpi': 48,

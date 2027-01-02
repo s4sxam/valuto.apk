@@ -10,8 +10,10 @@ import {
   timestampMs,
   Unsubscribe,
   updateDoc,
+  writeBatch,
 } from '../supabase/documents';
 import { handleDatabaseError, OperationType } from '../supabase/errors';
+import { buildExpenseWritePayload, type NewExpenseInput } from './budgetRepository';
 import {
   FuturePlan,
   PlanPriority,
@@ -292,6 +294,43 @@ export const plannerRepository = {
     }
   },
 
+  async markReminderPaidWithExpense(
+    uid: string,
+    reminderId: string,
+    patch: {
+      lastPaidMonth: string;
+      paidOccurrenceKeys: string[];
+      skippedOccurrenceKeys: string[];
+      completed: boolean;
+    },
+    expenseInput: NewExpenseInput
+  ): Promise<void> {
+    if (!isValidRecordId(reminderId)) return;
+    const validLegacyKey = /^(([1-9]|1[0-2])-[0-9]{4})?$/.test(patch.lastPaidMonth)
+      ? patch.lastPaidMonth
+      : '';
+    const safePaid = patch.paidOccurrenceKeys
+      .filter((k) => typeof k === 'string' && /^[a-zA-Z0-9_-]{1,20}$/.test(k))
+      .slice(-60);
+    const safeSkipped = patch.skippedOccurrenceKeys
+      .filter((k) => typeof k === 'string' && /^[a-zA-Z0-9_-]{1,20}$/.test(k))
+      .slice(-60);
+    const { id: expenseId, payload: expensePayload } = buildExpenseWritePayload(expenseInput);
+    const batch = writeBatch();
+    batch.update(doc('users', uid, 'reminders', reminderId), {
+      lastPaidMonth: validLegacyKey,
+      paidOccurrenceKeys: safePaid,
+      skippedOccurrenceKeys: safeSkipped,
+      completed: Boolean(patch.completed),
+    });
+    batch.set(doc('expenses', expenseId), expensePayload);
+    try {
+      await batch.commit();
+    } catch (error) {
+      handleDatabaseError(error, OperationType.WRITE, `users/${uid}/reminders/${reminderId}+expenses/${expenseId}`);
+    }
+  },
+
   async updateReminder(
     uid: string,
     reminderId: string,
@@ -466,6 +505,32 @@ export const plannerRepository = {
       await updateDoc(doc('users', uid, 'plans', planId), patch);
     } catch (error) {
       handleDatabaseError(error, OperationType.UPDATE, path);
+    }
+  },
+
+  async purchasePlanWithExpense(
+    uid: string,
+    planId: string,
+    savedAmount: number,
+    expenseInput: NewExpenseInput
+  ): Promise<void> {
+    if (!isValidRecordId(planId)) return;
+    const safeSaved = assertValidAmount(savedAmount, {
+      min: 0,
+      max: 100_000_000,
+      label: 'Saved amount',
+    });
+    const { id: expenseId, payload: expensePayload } = buildExpenseWritePayload(expenseInput);
+    const batch = writeBatch();
+    batch.update(doc('users', uid, 'plans', planId), {
+      purchased: true,
+      savedAmount: safeSaved,
+    });
+    batch.set(doc('expenses', expenseId), expensePayload);
+    try {
+      await batch.commit();
+    } catch (error) {
+      handleDatabaseError(error, OperationType.WRITE, `users/${uid}/plans/${planId}+expenses/${expenseId}`);
     }
   },
 
@@ -696,6 +761,34 @@ export const plannerRepository = {
       });
     } catch (error) {
       handleDatabaseError(error, OperationType.UPDATE, path);
+    }
+  },
+
+  async transactVaultWithExpense(
+    uid: string,
+    vaultId: string,
+    nextAmount: number,
+    nextActivity: readonly VaultActivity[],
+    expenseInput: NewExpenseInput
+  ): Promise<void> {
+    if (!isValidRecordId(vaultId)) return;
+    const safeAmount = assertValidAmount(nextAmount, {
+      min: 0,
+      max: 100_000_000,
+      label: 'Vault balance',
+    });
+    const safeActivity = sanitizeVaultActivityList(nextActivity);
+    const { id: expenseId, payload: expensePayload } = buildExpenseWritePayload(expenseInput);
+    const batch = writeBatch();
+    batch.update(doc('users', uid, 'vaults', vaultId), {
+      currentAmount: safeAmount,
+      recentActivity: safeActivity,
+    });
+    batch.set(doc('expenses', expenseId), expensePayload);
+    try {
+      await batch.commit();
+    } catch (error) {
+      handleDatabaseError(error, OperationType.WRITE, `users/${uid}/vaults/${vaultId}+expenses/${expenseId}`);
     }
   },
 

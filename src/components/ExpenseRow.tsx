@@ -93,7 +93,7 @@ export const ExpenseRow: React.FC<ExpenseRowProps> = ({
       className={`accordion-grid ${removing ? '' : 'is-open'} transition-[grid-template-rows,opacity] duration-[240ms] ease-[cubic-bezier(0.22,1,0.36,1)]`}
     >
       <div className="accordion-inner">
-        <div className="relative overflow-hidden rounded-2xl">
+        <div className="relative overflow-hidden rounded-2xl [contain:layout_style_paint]">
           {/* Revealed swipe actions (only mounted visually behind card when editing is allowed) */}
           {canEdit && offsetX !== 0 && (
             <div
@@ -137,7 +137,7 @@ export const ExpenseRow: React.FC<ExpenseRowProps> = ({
             style={{
               transform: offsetX !== 0 ? `translate3d(${offsetX}px, 0, 0)` : undefined,
             }}
-            className={`glass-panel card-lift group relative z-10 flex items-center gap-3.5 rounded-2xl p-3.5 ${
+            className={`glass-panel card-lift shine-card animate-row-enter group relative z-10 flex items-center gap-3.5 rounded-2xl p-3.5 ${
               dragging
                 ? '!transition-none'
                 : 'transition-transform duration-[280ms] ease-[cubic-bezier(0.22,1,0.36,1)]'

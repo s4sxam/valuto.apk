@@ -222,6 +222,60 @@ describe('Valuto Supabase database rules', () => {
     await expect(write([del('categories', 'custom', owner)])).rejects.toMatchObject(permissionDenied);
   });
 
+  test('filters expenses by space, month, year and pages via cursor in valuto_list_v2', async () => {
+    await authAs(owner);
+    await write([
+      set('expenses', 'exp_a', { ...expense('exp_a', owner, ''), month: 1, year: 2027 }),
+      set('expenses', 'exp_b', { ...expense('exp_b', owner, ''), month: 1, year: 2027 }),
+      set('expenses', 'exp_c', { ...expense('exp_c', owner, ''), month: 2, year: 2027 }),
+    ]);
+
+    const janRes = await db.query<{ records: { id: string }[] }>(
+      `select public.valuto_list_v2('expenses', '', 'userId', $1::jsonb, 'PERSONAL', 1, 2027, null, 1) as records`,
+      [JSON.stringify(owner)]
+    );
+    expect(janRes.rows[0].records.map(r => r.id)).toEqual(['exp_a']);
+
+    const page2 = await db.query<{ records: { id: string }[] }>(
+      `select public.valuto_list_v2('expenses', '', 'userId', $1::jsonb, 'PERSONAL', 1, 2027, 'exp_a', 10) as records`,
+      [JSON.stringify(owner)]
+    );
+    expect(page2.rows[0].records.map(r => r.id)).toEqual(['exp_b', 'private_expense']);
+
+    await authAs(outsider);
+    await expect(
+      db.query(
+        `select public.valuto_list_v2('expenses', '', 'userId', $1::jsonb, 'PERSONAL', 1, 2027, null, 10) as records`,
+        [JSON.stringify(owner)]
+      )
+    ).rejects.toMatchObject(permissionDenied);
+  });
+
+  test('accepts POCKET_MONEY income as personal salary and rejects unknown sources', async () => {
+    await authAs(owner);
+    const validPocketMoney = {
+      id: 'pm_jan',
+      title: 'Pocket Money',
+      amount: 3500,
+      source: 'POCKET_MONEY',
+      month: 1,
+      year: 2027,
+      receivedAt: 1798800000000,
+      note: 'Monthly personal salary',
+      createdAt: stamp,
+    };
+    await write([set('incomes', 'pm_jan', validPocketMoney, owner)]);
+    expect((await read('incomes', 'pm_jan', owner))?.data).toMatchObject({
+      source: 'POCKET_MONEY',
+      amount: 3500,
+    });
+    await expect(
+      write([
+        set('incomes', 'bad_src', { ...validPocketMoney, id: 'bad_src', source: 'LOTTERY' }, owner),
+      ])
+    ).rejects.toMatchObject(permissionDenied);
+  });
+
   test('removes family access after leaving in one transaction', async () => {
     await authAs(member);
     const leave = update('families', family, {

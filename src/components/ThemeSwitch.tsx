@@ -1,4 +1,5 @@
 import React from 'react';
+import { playToggle } from '../utils/soundFx';
 
 interface ThemeSwitchProps {
   darkMode: boolean;
@@ -36,7 +37,11 @@ export const ThemeSwitch: React.FC<ThemeSwitchProps> = ({
       aria-checked={darkMode}
       aria-label={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
       title={darkMode ? 'Switch to Day (Light Glass)' : 'Switch to Night (Dark Glass)'}
-      onClick={onToggle}
+      data-no-sound="true"
+      onClick={(e) => {
+        playToggle(!darkMode);
+        onToggle(e);
+      }}
       className={`theme-switch-vt group relative inline-flex min-h-[40px] cursor-pointer items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-saffron ${className}`}
     >
       <span

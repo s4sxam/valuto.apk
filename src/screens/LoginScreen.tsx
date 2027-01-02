@@ -141,7 +141,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSignIn }) => {
             <button
               type="button"
               onClick={() => scrollToSection('get-started')}
-              className="h-9 shrink-0 rounded-xl bg-[#141527] px-4 text-xs font-bold text-white whitespace-nowrap transition-all hover:bg-saffron active:scale-95 dark:bg-saffron dark:hover:bg-saffron-light"
+              className="h-9 shrink-0 rounded-xl bg-[#141527] px-4 text-xs font-bold text-white whitespace-nowrap transition-[transform,background-color,color,border-color] duration-220 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-saffron active:scale-95 dark:bg-saffron dark:hover:bg-saffron-light"
             >
               Sign In
             </button>
@@ -175,7 +175,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSignIn }) => {
                   type="button"
                   onClick={() => void handleSignIn()}
                   disabled={isLoading}
-                  className="inline-flex h-12 items-center gap-2.5 rounded-2xl border border-divider bg-card-bg px-6 text-sm font-bold text-text-primary shadow-[0_10px_28px_-8px_rgba(20,21,39,0.16)] transition-all hover:-translate-y-0.5 hover:border-saffron/45 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-saffron disabled:opacity-70"
+                  className="inline-flex h-12 items-center gap-2.5 rounded-2xl border border-divider bg-card-bg px-6 text-sm font-bold text-text-primary shadow-[0_10px_28px_-8px_rgba(20,21,39,0.16)] transition-[transform,background-color,color,border-color] duration-220 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-0.5 hover:border-saffron/45 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-saffron disabled:opacity-70"
                 >
                   {isLoading ? (
                     <Loader2 className="h-4.5 w-4.5 animate-spin text-saffron" />
@@ -503,7 +503,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSignIn }) => {
                 type="button"
                 onClick={() => void handleSignIn()}
                 disabled={isLoading}
-                className="mt-7 inline-flex h-13 w-full max-w-xs items-center justify-center gap-3 rounded-2xl border border-divider bg-white px-6 text-sm font-bold text-[#141527] shadow-[0_12px_30px_-8px_rgba(20,21,39,0.2)] transition-all hover:-translate-y-0.5 hover:border-saffron/50 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-saffron disabled:opacity-70"
+                className="mt-7 inline-flex h-13 w-full max-w-xs items-center justify-center gap-3 rounded-2xl border border-divider bg-white px-6 text-sm font-bold text-[#141527] shadow-[0_12px_30px_-8px_rgba(20,21,39,0.2)] transition-[transform,background-color,color,border-color] duration-220 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-0.5 hover:border-saffron/50 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-saffron disabled:opacity-70"
               >
                 {isLoading ? (
                   <Loader2

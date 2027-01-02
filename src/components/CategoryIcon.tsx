@@ -46,6 +46,7 @@ const BY_NAME: Record<string, { Icon: LucideIcon; color: string }> = {
   festival: { Icon: Sparkles, color: '#9333EA' },
   vegetables: { Icon: Leaf, color: '#1B8A4E' },
   snacks: { Icon: Cookie, color: '#EA580C' },
+  education: { Icon: GraduationCap, color: '#6366F1' },
 };
 
 const BY_KEY: Record<string, LucideIcon> = {

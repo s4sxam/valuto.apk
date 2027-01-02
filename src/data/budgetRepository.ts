@@ -9,6 +9,7 @@ import {
   getDoc,
   getDocs,
   limit,
+  listV2,
   onSnapshot,
   query,
   runTransaction,
@@ -31,9 +32,10 @@ import {
   PaymentMethod,
   PublicProfile,
   SpaceType,
+  SplitParticipant,
 } from '../types/models';
 import { DEFAULT_CATEGORIES, MAX_EXPENSE_AMOUNT } from '../utils/constants';
-import { assertValidAmount } from '../domain/money';
+import { assertValidAmount, validateAndReconcileSplit } from '../domain/money';
 import {
   clampInt,
   clampStr,
@@ -181,6 +183,74 @@ export type RequestJoinOutcome =
   | { status: 'already_member'; family: FamilyGroup }
   | { status: 'not_found' }
   | { status: 'full' };
+
+export interface NewExpenseInput {
+  spaceType: SpaceType;
+  familyId: string;
+  userId: string;
+  userName: string;
+  userEmoji: string;
+  categoryId: string;
+  categoryName: string;
+  categoryEmoji: string;
+  amount: number;
+  note: string;
+  month: number;
+  year: number;
+  spentAt?: number;
+  paymentMethod?: PaymentMethod;
+}
+
+export function buildExpenseWritePayload(
+  input: NewExpenseInput,
+  amountLabel = 'Expense amount'
+): { id: string; payload: Record<string, unknown> } {
+  const safeFamilyId =
+    input.spaceType === SpaceType.FAMILY ? input.familyId.trim() : '';
+  if (input.spaceType === SpaceType.FAMILY && !isValidRecordId(safeFamilyId)) {
+    throw new Error('Join or create a family space before adding a family expense.');
+  }
+
+  const id = generateId();
+  const nowYear = new Date().getFullYear();
+  const safeAmount = assertValidAmount(input.amount, {
+    min: 0.01,
+    max: MAX_EXPENSE_AMOUNT,
+    label: amountLabel,
+  });
+  const safeMonth = clampInt(input.month, 1, 12, 1);
+  const safeYear = clampInt(input.year, MIN_YEAR, MAX_YEAR, nowYear);
+  const safeCategoryId = sanitizeRecordId(input.categoryId, 'other');
+
+  const payload: Record<string, unknown> = {
+    id,
+    spaceType: input.spaceType === SpaceType.FAMILY ? SpaceType.FAMILY : SpaceType.PERSONAL,
+    familyId: safeFamilyId,
+    userId: input.userId,
+    userName: clampStr(input.userName, 100) || 'Member',
+    userEmoji: clampStr(input.userEmoji, 16) || 'avatar:family',
+    categoryId: safeCategoryId,
+    categoryName: clampStr(input.categoryName, 30) || 'Other',
+    categoryEmoji: clampStr(input.categoryEmoji, 16) || 'icon:tag',
+    amount: safeAmount,
+    note: clampStr(input.note, 100),
+    month: safeMonth,
+    year: safeYear,
+    createdAt: serverTimestamp(),
+  };
+  if (typeof input.spentAt === 'number' && Number.isFinite(input.spentAt) && input.spentAt > 0) {
+    payload.spentAt = sanitizeEpochMs(input.spentAt);
+  }
+  if (
+    input.paymentMethod === 'UPI' ||
+    input.paymentMethod === 'CASH' ||
+    input.paymentMethod === 'CARD' ||
+    input.paymentMethod === 'BANK'
+  ) {
+    payload.paymentMethod = input.paymentMethod;
+  }
+  return { id, payload };
+}
 
 export const budgetRepository = {
   // ─── FAMILY GROUP & RBAC ───────────────────────────────────────────────────
@@ -777,67 +847,9 @@ export const budgetRepository = {
 
   // ─── EXPENSES ──────────────────────────────────────────────────────────────
 
-  async addExpense(input: {
-    spaceType: SpaceType;
-    familyId: string;
-    userId: string;
-    userName: string;
-    userEmoji: string;
-    categoryId: string;
-    categoryName: string;
-    categoryEmoji: string;
-    amount: number;
-    note: string;
-    month: number;
-    year: number;
-    spentAt?: number;
-    paymentMethod?: PaymentMethod;
-  }): Promise<void> {
-    const safeFamilyId =
-      input.spaceType === SpaceType.FAMILY ? input.familyId.trim() : '';
-    if (input.spaceType === SpaceType.FAMILY && !isValidRecordId(safeFamilyId)) {
-      throw new Error('Join or create a family space before adding a family expense.');
-    }
-
-    const id = generateId();
+  async addExpense(input: NewExpenseInput): Promise<void> {
+    const { id, payload } = buildExpenseWritePayload(input);
     const path = `expenses/${id}`;
-    const nowYear = new Date().getFullYear();
-    const safeAmount = assertValidAmount(input.amount, {
-      min: 0.01,
-      max: MAX_EXPENSE_AMOUNT,
-      label: 'Expense amount',
-    });
-    const safeMonth = clampInt(input.month, 1, 12, 1);
-    const safeYear = clampInt(input.year, MIN_YEAR, MAX_YEAR, nowYear);
-    const safeCategoryId = sanitizeRecordId(input.categoryId, 'other');
-
-    const payload: Record<string, unknown> = {
-      id,
-      spaceType: input.spaceType === SpaceType.FAMILY ? SpaceType.FAMILY : SpaceType.PERSONAL,
-      familyId: safeFamilyId,
-      userId: input.userId,
-      userName: clampStr(input.userName, 100) || 'Member',
-      userEmoji: clampStr(input.userEmoji, 16) || 'avatar:family',
-      categoryId: safeCategoryId,
-      categoryName: clampStr(input.categoryName, 30) || 'Other',
-      categoryEmoji: clampStr(input.categoryEmoji, 16) || 'icon:tag',
-      amount: safeAmount,
-      note: clampStr(input.note, 100),
-      month: safeMonth,
-      year: safeYear,
-      createdAt: serverTimestamp(),
-    };
-    if (typeof input.spentAt === 'number' && Number.isFinite(input.spentAt) && input.spentAt > 0) {
-      payload.spentAt = sanitizeEpochMs(input.spentAt);
-    }
-    if (
-      input.paymentMethod === 'UPI' ||
-      input.paymentMethod === 'CASH' ||
-      input.paymentMethod === 'CARD' ||
-      input.paymentMethod === 'BANK'
-    ) {
-      payload.paymentMethod = input.paymentMethod;
-    }
     try {
       await setDoc(doc('expenses', id), payload);
     } catch (error) {
@@ -845,70 +857,54 @@ export const budgetRepository = {
     }
   },
 
-  async addExpensesBatch(
-    items: readonly {
-      spaceType: SpaceType;
-      familyId: string;
-      userId: string;
-      userName: string;
-      userEmoji: string;
-      categoryId: string;
-      categoryName: string;
-      categoryEmoji: string;
-      amount: number;
-      note: string;
-      month: number;
-      year: number;
-      spentAt?: number;
-      paymentMethod?: PaymentMethod;
-    }[]
+  async addExpenseWithSplit(
+    uid: string,
+    expenseInput: NewExpenseInput,
+    splitInput: {
+      title: string;
+      totalAmount: number;
+      paidBy: string;
+      participants: SplitParticipant[];
+    }
   ): Promise<void> {
+    const { id: expenseId, payload: expensePayload } = buildExpenseWritePayload(expenseInput);
+    const safeTotal = assertValidAmount(splitInput.totalAmount, {
+      min: 0.01,
+      max: 10_000_000,
+      label: 'Split total',
+    });
+    const safeParticipants = validateAndReconcileSplit(
+      safeTotal,
+      splitInput.participants,
+      'INR'
+    );
+    const splitId = generateId();
+    const splitPayload = {
+      id: splitId,
+      title: clampStr(splitInput.title, 40) || 'Split Bill',
+      totalAmount: safeTotal,
+      paidBy: clampStr(splitInput.paidBy, 30) || 'You',
+      participants: safeParticipants,
+      createdAt: serverTimestamp(),
+    };
+    const batch = writeBatch();
+    batch.set(doc('expenses', expenseId), expensePayload);
+    batch.set(doc('users', uid, 'splits', splitId), splitPayload);
+    try {
+      await batch.commit();
+    } catch (error) {
+      handleDatabaseError(error, OperationType.WRITE, `expenses/${expenseId}+splits/${splitId}`);
+    }
+  },
+
+  async addExpensesBatch(items: readonly NewExpenseInput[]): Promise<void> {
     if (items.length === 0) return;
     if (items.length > 50) {
       throw new Error('Cannot save more than 50 split lines in a single batch.');
     }
     const batch = writeBatch();
-    const nowYear = new Date().getFullYear();
-
     for (const input of items) {
-      const safeFamilyId =
-        input.spaceType === SpaceType.FAMILY ? input.familyId.trim() : '';
-      if (input.spaceType === SpaceType.FAMILY && !isValidRecordId(safeFamilyId)) {
-        throw new Error('Join or create a family space before adding a family expense.');
-      }
-      const id = generateId();
-      const safeAmount = assertValidAmount(input.amount, {
-        min: 0.01,
-        max: MAX_EXPENSE_AMOUNT,
-        label: 'Split expense amount',
-      });
-      const payload: Record<string, unknown> = {
-        id,
-        spaceType: input.spaceType === SpaceType.FAMILY ? SpaceType.FAMILY : SpaceType.PERSONAL,
-        familyId: safeFamilyId,
-        userId: input.userId,
-        userName: clampStr(input.userName, 100) || 'Member',
-        userEmoji: clampStr(input.userEmoji, 16) || 'avatar:family',
-        categoryId: sanitizeRecordId(input.categoryId, 'other'),
-        categoryName: clampStr(input.categoryName, 30) || 'Other',
-        categoryEmoji: clampStr(input.categoryEmoji, 16) || 'icon:tag',
-        amount: safeAmount,
-        note: clampStr(input.note, 100),
-        month: clampInt(input.month, 1, 12, 1),
-        year: clampInt(input.year, MIN_YEAR, MAX_YEAR, nowYear),
-        createdAt: serverTimestamp(),
-      };
-      if (typeof input.spentAt === 'number' && Number.isFinite(input.spentAt) && input.spentAt > 0) {
-        payload.spentAt = sanitizeEpochMs(input.spentAt);
-      }
-      if (
-        input.paymentMethod === 'UPI' ||
-        input.paymentMethod === 'CASH' ||
-        input.paymentMethod === 'CARD' ||
-        input.paymentMethod === 'BANK'
-      ) {
-        payload.paymentMethod = input.paymentMethod;
-      }
+      const { id, payload } = buildExpenseWritePayload(input, 'Split expense amount');
       batch.set(doc('expenses', id), payload);
     }
 
@@ -989,16 +985,22 @@ export const budgetRepository = {
     const safeYear = clampInt(year, MIN_YEAR, MAX_YEAR, new Date().getFullYear());
     const q =
       spaceType === SpaceType.PERSONAL
-        ? query(collection(path), where('userId', '==', ownerOrFamilyId), limit(1000))
-        : query(collection(path), where('familyId', '==', ownerOrFamilyId), limit(1000));
+        ? query(
+            collection(path),
+            where('userId', '==', ownerOrFamilyId),
+            listV2({ spaceType, month: safeMonth, year: safeYear }),
+            limit(1000)
+          )
+        : query(
+            collection(path),
+            where('familyId', '==', ownerOrFamilyId),
+            listV2({ spaceType, month: safeMonth, year: safeYear }),
+            limit(1000)
+          );
     try {
       const snap = await getDocs(q);
       return snap.docs
         .map((d) => mapExpense(d.id, d.data()))
-        .filter(
-          (e) =>
-            e.spaceType === spaceType && e.month === safeMonth && e.year === safeYear
-        )
         .sort((a, b) => b.date - a.date);
     } catch (error) {
       handleDatabaseError(error, OperationType.LIST, path);
@@ -1030,16 +1032,29 @@ export const budgetRepository = {
   ): Promise<Expense[]> {
     const path = 'expenses';
     if (!isValidRecordId(ownerOrFamilyId)) return [];
-    const q =
+    const filter =
       spaceType === SpaceType.PERSONAL
-        ? query(collection(path), where('userId', '==', ownerOrFamilyId), limit(1000))
-        : query(collection(path), where('familyId', '==', ownerOrFamilyId), limit(1000));
+        ? where('userId', '==', ownerOrFamilyId)
+        : where('familyId', '==', ownerOrFamilyId);
+    const PAGE_SIZE = 1000;
+    const collected: Expense[] = [];
+    let afterId: string | undefined;
     try {
-      const snap = await getDocs(q);
-      return snap.docs
-        .map((d) => mapExpense(d.id, d.data()))
-        .filter((e) => e.spaceType === spaceType)
-        .sort((a, b) => b.date - a.date);
+      for (let page = 0; page < 50; page++) {
+        const q = query(
+          collection(path),
+          filter,
+          listV2({ spaceType, ...(afterId ? { afterId } : {}) }),
+          limit(PAGE_SIZE)
+        );
+        const snap = await getDocs(q);
+        for (const d of snap.docs) {
+          collected.push(mapExpense(d.id, d.data()));
+        }
+        if (snap.docs.length < PAGE_SIZE) break;
+        afterId = snap.docs[snap.docs.length - 1].id;
+      }
+      return collected.sort((a, b) => b.date - a.date);
     } catch (error) {
       handleDatabaseError(error, OperationType.LIST, path);
     }
@@ -1069,18 +1084,17 @@ export const budgetRepository = {
     const path = 'expenses';
     const safeMonth = clampInt(month, 1, 12, 1);
     const safeYear = clampInt(year, MIN_YEAR, MAX_YEAR, new Date().getFullYear());
-    const q = query(collection(path), where('userId', '==', uid), limit(1000));
+    const q = query(
+      collection(path),
+      where('userId', '==', uid),
+      listV2({ spaceType: SpaceType.PERSONAL, month: safeMonth, year: safeYear }),
+      limit(1000)
+    );
     return onSnapshot(
       q,
       (snap) => {
         const list = snap.docs
           .map((d) => mapExpense(d.id, d.data()))
-          .filter(
-            (e) =>
-              e.spaceType === SpaceType.PERSONAL &&
-              e.month === safeMonth &&
-              e.year === safeYear
-          )
           .sort((a, b) => b.date - a.date);
         onData(list);
       },
@@ -1104,18 +1118,17 @@ export const budgetRepository = {
     const path = 'expenses';
     const safeMonth = clampInt(month, 1, 12, 1);
     const safeYear = clampInt(year, MIN_YEAR, MAX_YEAR, new Date().getFullYear());
-    const q = query(collection(path), where('familyId', '==', familyId), limit(1000));
+    const q = query(
+      collection(path),
+      where('familyId', '==', familyId),
+      listV2({ spaceType: SpaceType.FAMILY, month: safeMonth, year: safeYear }),
+      limit(1000)
+    );
     return onSnapshot(
       q,
       (snap) => {
         const list = snap.docs
           .map((d) => mapExpense(d.id, d.data()))
-          .filter(
-            (e) =>
-              e.spaceType === SpaceType.FAMILY &&
-              e.month === safeMonth &&
-              e.year === safeYear
-          )
           .sort((a, b) => b.date - a.date);
         onData(list);
       },

@@ -25,12 +25,15 @@ import {
   Upload,
   User,
   Users,
+  Volume2,
+  VolumeX,
   XCircle,
 } from 'lucide-react';
 import { AVATAR_PRESETS, AvatarBadge } from '../components/AvatarBadge';
 import { CategoryBudgetsCard } from '../components/CategoryBudgetsCard';
 import { CategoryIconBox } from '../components/CategoryIcon';
 import { CsvImportPreviewModal } from '../components/CsvImportPreviewModal';
+import { NotificationSettingsCard } from '../components/NotificationSettingsCard';
 import { PinLockSettingsCard } from '../components/PinLockSettingsCard';
 import { PWAInstallButton } from '../components/PWAInstallButton';
 import { TactileSwitch } from '../components/TactileSwitch';
@@ -51,6 +54,12 @@ import {
 import { formatRupees } from '../utils/formatters';
 import { compressProfilePhoto } from '../utils/imageUpload';
 import { countActionableReminders } from '../utils/reminderStatus';
+import {
+  isSoundEnabled,
+  playCoin,
+  setSoundEnabled,
+  subscribeSoundEnabled,
+} from '../utils/soundFx';
 
 interface SettingsScreenProps {
   onBack: () => void;
@@ -135,6 +144,11 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       ? Notification.permission
       : 'unsupported'
   );
+  const [soundOn, setSoundOn] = useState<boolean>(() => isSoundEnabled());
+
+  useEffect(() => {
+    return subscribeSoundEnabled(setSoundOn);
+  }, []);
 
   const googlePhoto = sanitizePhotoUrl(authUser?.photoURL || '');
 
@@ -423,6 +437,44 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
           <div className="flex items-center justify-between gap-3 border-t border-divider pt-3">
             <div className="flex items-center gap-2.5">
+              {soundOn ? (
+                <Volume2 size={16} className="text-deep-green" aria-hidden="true" />
+              ) : (
+                <VolumeX size={16} className="text-text-secondary" aria-hidden="true" />
+              )}
+              <div>
+                <p className="text-sm font-semibold text-text-primary">
+                  Sound Effects
+                </p>
+                <p className="text-xs text-text-secondary">
+                  Crisp tap clicks, toggle snaps &amp; celebratory save chimes
+                </p>
+              </div>
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              {soundOn && (
+                <button
+                  type="button"
+                  data-no-sound="true"
+                  onClick={() => playCoin()}
+                  className="btn-satisfy h-8 cursor-pointer rounded-xl bg-deep-green-container px-2.5 text-[11px] font-bold text-deep-green hover:bg-deep-green/20"
+                >
+                  Test
+                </button>
+              )}
+              <TactileSwitch
+                checked={soundOn}
+                onToggle={() => setSoundEnabled(!soundOn)}
+                ariaLabel="Sound Effects"
+                accent="green"
+                checkedIcon={<Volume2 size={12} strokeWidth={2.4} />}
+                uncheckedIcon={<VolumeX size={12} strokeWidth={2.4} />}
+              />
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-3 border-t border-divider pt-3">
+            <div className="flex items-center gap-2.5">
               <Bell size={16} className="text-family-blue" aria-hidden="true" />
               <div>
                 <p className="text-sm font-semibold text-text-primary">
@@ -456,6 +508,15 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             </div>
             <PWAInstallButton />
           </div>
+        </SettingsSection>
+
+        {/* Smart Mood Notifications */}
+        <SettingsSection
+          title="Smart Notifications"
+          icon={<Bell size={16} strokeWidth={2.2} />}
+          tint="#FF6B00"
+        >
+          <NotificationSettingsCard showToast={showToast} />
         </SettingsSection>
 
         {/* Your Profile */}
@@ -729,7 +790,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                     title={label}
                     aria-label={`Select ${label} emblem`}
                     aria-pressed={selected}
-                    className={`flex flex-col items-center justify-center gap-1 rounded-2xl border px-1.5 py-2.5 transition-all duration-200 ${
+                    className={`flex flex-col items-center justify-center gap-1 rounded-2xl border px-1.5 py-2.5 transition-[transform,background-color,color,border-color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                       selected
                         ? 'scale-[1.03] border-saffron bg-saffron-container shadow-sm ring-2 ring-saffron/25'
                         : 'glass-panel-subtle border-divider hover:scale-[1.03] hover:bg-surface-variant'

@@ -43,6 +43,7 @@ import { SpendingSparkline } from '../components/SpendingSparkline';
 import { StreakCard } from '../components/StreakCard';
 import { ThemeSwitch } from '../components/ThemeSwitch';
 import { VaultoLogo } from '../components/VaultoLogo';
+import { useNotifications } from '../context/NotificationContext';
 import { useVaulto } from '../context/VaultoContext';
 import { budgetRepository } from '../data/budgetRepository';
 import {
@@ -116,6 +117,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onFamily,
   onOpenCommandSearch,
 }) => {
+  const { unreadCount, setInboxOpen } = useNotifications();
   const {
     profile,
     family,
@@ -477,10 +479,25 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             />
             <button
               type="button"
+              onClick={() => setInboxOpen(true)}
+              aria-label={unreadCount > 0 ? `Notifications (${unreadCount} unread)` : 'Notifications'}
+              title="Notifications"
+              className="group relative flex h-8.5 w-8.5 cursor-pointer items-center justify-center rounded-xl text-text-secondary transition-[background-color,color,transform] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-surface-variant hover:text-text-primary active:scale-[0.90] focus-visible:outline-2 focus-visible:outline-saffron sm:h-9 sm:w-9"
+            >
+              <Bell className="h-4.5 w-4.5 transition-transform duration-200 group-hover:rotate-12" />
+              {unreadCount > 0 && (
+                <span
+                  aria-hidden="true"
+                  className="animate-badge-pop absolute top-1.5 right-1.5 flex h-2 w-2 rounded-full bg-saffron ring-2 ring-surface"
+                />
+              )}
+            </button>
+            <button
+              type="button"
               onClick={onSettings}
               aria-label="Settings"
               title="Settings"
-              className="group flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl text-text-secondary transition-[background-color,color,transform] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-surface-variant hover:text-text-primary active:scale-[0.90] focus-visible:outline-2 focus-visible:outline-saffron"
+              className="group flex h-8.5 w-8.5 cursor-pointer items-center justify-center rounded-xl text-text-secondary transition-[background-color,color,transform] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-surface-variant hover:text-text-primary active:scale-[0.90] focus-visible:outline-2 focus-visible:outline-saffron sm:h-9 sm:w-9"
             >
               <Settings className="h-4.5 w-4.5 will-change-transform transition-transform duration-[420ms] ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:rotate-45" />
             </button>
@@ -995,7 +1012,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                       key={p.id}
                       type="button"
                       onClick={() => setSmartPreset(active ? 'none' : p.id)}
-                      className={`h-7 shrink-0 rounded-lg px-2.5 text-[11px] font-bold whitespace-nowrap transition-all ${
+                      className={`h-7 shrink-0 rounded-lg px-2.5 text-[11px] font-bold whitespace-nowrap transition-[transform,background-color,color,border-color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                         active
                           ? 'bg-[#141527] text-white dark:bg-saffron'
                           : 'glass-panel-subtle text-text-secondary hover:bg-surface-variant hover:text-text-primary'
@@ -1011,7 +1028,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   onClick={() =>
                     globalExpenses ? setGlobalExpenses(null) : void handleGlobalSearch()
                   }
-                  className={`inline-flex h-7 shrink-0 items-center gap-1 rounded-lg px-2.5 text-[11px] font-bold whitespace-nowrap transition-all ${
+                  className={`inline-flex h-7 shrink-0 items-center gap-1 rounded-lg px-2.5 text-[11px] font-bold whitespace-nowrap transition-[transform,background-color,color,border-color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                     globalExpenses
                       ? 'bg-family-blue text-white'
                       : 'glass-panel-subtle text-family-blue hover:bg-family-blue/12'
@@ -1068,7 +1085,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                       setMethodFilter('ALL');
                       setSmartPreset('none');
                     }}
-                    className={`h-8 shrink-0 rounded-xl px-3 text-xs font-semibold whitespace-nowrap transition-all ${
+                    className={`h-8 shrink-0 rounded-xl px-3 text-xs font-semibold whitespace-nowrap transition-[transform,background-color,color,border-color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                       categoryFilter === 'ALL' &&
                       methodFilter === 'ALL' &&
                       smartPreset === 'none'
@@ -1083,7 +1100,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                       key={cat.name}
                       type="button"
                       onClick={() => setCategoryFilter(cat.name)}
-                      className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold whitespace-nowrap transition-all ${
+                      className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold whitespace-nowrap transition-[transform,background-color,color,border-color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                         categoryFilter === cat.name
                           ? 'bg-saffron text-white shadow-sm'
                           : 'glass-panel-subtle text-text-secondary hover:bg-surface-variant hover:text-text-primary'
@@ -1103,7 +1120,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                       onClick={() =>
                         setMethodFilter((prev) => (prev === m.id ? 'ALL' : m.id))
                       }
-                      className={`h-8 shrink-0 rounded-xl px-3 text-xs font-semibold whitespace-nowrap transition-all ${
+                      className={`h-8 shrink-0 rounded-xl px-3 text-xs font-semibold whitespace-nowrap transition-[transform,background-color,color,border-color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                         methodFilter === m.id
                           ? 'text-white shadow-sm'
                           : 'glass-panel-subtle text-text-secondary hover:bg-surface-variant hover:text-text-primary'

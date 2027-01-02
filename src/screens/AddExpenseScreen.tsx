@@ -35,6 +35,7 @@ import { Category, Expense, ExpenseTemplate, PaymentMethod, SpaceType } from '..
 import { MAX_EXPENSE_AMOUNT, PAYMENT_METHODS } from '../utils/constants';
 import { formatDatabaseActionError, parseDateInputMs } from '../utils/dataSanitizers';
 import { formatRupees } from '../utils/formatters';
+import { playError } from '../utils/soundFx';
 
 interface AddExpenseScreenProps {
   onBack: () => void;
@@ -72,12 +73,14 @@ export const AddExpenseScreen: React.FC<AddExpenseScreenProps> = ({
     memberPublicProfiles,
     categories,
     templates,
+    currentBudget,
     remaining,
     activeSpace,
+    setSpace,
     month,
     year,
     addExpense,
-    addSplit,
+    addExpenseWithSplit,
     addSplitExpensesBatch,
     updateExpense,
     addCustomCategory,
@@ -308,6 +311,7 @@ export const AddExpenseScreen: React.FC<AddExpenseScreenProps> = ({
         );
         onBack();
       } catch (err) {
+        playError();
         setError(formatDatabaseActionError(err, 'Could not save split expenses. Please try again.'));
         setSaving(false);
       }
@@ -315,12 +319,14 @@ export const AddExpenseScreen: React.FC<AddExpenseScreenProps> = ({
     }
 
     if (!selCat) {
+      playError();
       setError('Please select a category');
       return;
     }
 
     if (!editingExpense && splitPeopleMode) {
       if (!peopleSplitResult.valid) {
+        playError();
         setError(peopleSplitResult.error || 'Check your split shares before saving');
         return;
       }
@@ -336,28 +342,29 @@ export const AddExpenseScreen: React.FC<AddExpenseScreenProps> = ({
         const noteTag = note.trim()
           ? `${note.trim()} [Split w/ ${others.length}]`
           : `Split w/ ${others.map((o) => o.name).join(', ')}`;
-        await addExpense(
+        await addExpenseWithSplit(
           selCat,
           amountToLog,
           noteTag.slice(0, 100),
           spentAt,
-          paymentMethod
+          paymentMethod,
+          {
+            title: splitTitle,
+            totalAmount: amt,
+            paidBy: profile?.name || 'You',
+            participants: peopleSplitResult.splits.map((s) => ({
+              name: s.name,
+              share: s.share,
+              settled: s.isSelf,
+            })),
+          }
         );
-        await addSplit({
-          title: splitTitle,
-          totalAmount: amt,
-          paidBy: profile?.name || 'You',
-          participants: peopleSplitResult.splits.map((s) => ({
-            name: s.name,
-            share: s.share,
-            settled: s.isSelf,
-          })),
-        });
         if (note.trim()) {
           learnMerchantRule(note.trim(), selCat.name, paymentMethod);
         }
         onBack();
       } catch (err) {
+        playError();
         setError(
           formatDatabaseActionError(err, 'Could not save split expense. Please try again.')
         );
@@ -385,6 +392,7 @@ export const AddExpenseScreen: React.FC<AddExpenseScreenProps> = ({
       }
       onBack();
     } catch (err) {
+      playError();
       setError(formatDatabaseActionError(err, 'Could not save expense. Please try again.'));
       setSaving(false);
     }
@@ -413,22 +421,59 @@ export const AddExpenseScreen: React.FC<AddExpenseScreenProps> = ({
             </h1>
           </div>
 
-          <span
-            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${
-              activeSpace === SpaceType.FAMILY
-                ? 'bg-family-blue/12 text-family-blue'
-                : 'bg-personal-purple/12 text-personal-purple'
-            }`}
-          >
-            {activeSpace === SpaceType.FAMILY ? (
-              <span className="text-xs leading-none" aria-hidden="true">👨‍👩‍👧‍👦</span>
-            ) : (
-              <Lock size={12} strokeWidth={2.2} aria-hidden="true" />
-            )}
-            <span>
-              {activeSpace === SpaceType.FAMILY ? 'Family' : 'Personal'}
+          {!isEditing && family ? (
+            <div
+              role="radiogroup"
+              aria-label="Expense space"
+              className="inline-flex items-center rounded-full border border-divider bg-surface-variant/75 p-0.5"
+            >
+              <button
+                type="button"
+                role="radio"
+                aria-checked={activeSpace === SpaceType.PERSONAL}
+                onClick={() => setSpace(SpaceType.PERSONAL)}
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold transition-colors ${
+                  activeSpace === SpaceType.PERSONAL
+                    ? 'bg-personal-purple text-white shadow-xs'
+                    : 'text-text-secondary hover:text-text-primary'
+                }`}
+              >
+                <Lock size={11} strokeWidth={2.2} aria-hidden="true" />
+                <span>Personal</span>
+              </button>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={activeSpace === SpaceType.FAMILY}
+                onClick={() => setSpace(SpaceType.FAMILY)}
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold transition-colors ${
+                  activeSpace === SpaceType.FAMILY
+                    ? 'bg-family-blue text-white shadow-xs'
+                    : 'text-text-secondary hover:text-text-primary'
+                }`}
+              >
+                <Users size={11} strokeWidth={2.2} aria-hidden="true" />
+                <span>Family</span>
+              </button>
+            </div>
+          ) : (
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${
+                activeSpace === SpaceType.FAMILY
+                  ? 'bg-family-blue/12 text-family-blue'
+                  : 'bg-personal-purple/12 text-personal-purple'
+              }`}
+            >
+              {activeSpace === SpaceType.FAMILY ? (
+                <Users size={12} strokeWidth={2.2} aria-hidden="true" />
+              ) : (
+                <Lock size={12} strokeWidth={2.2} aria-hidden="true" />
+              )}
+              <span>
+                {activeSpace === SpaceType.FAMILY ? 'Family' : 'Personal'}
+              </span>
             </span>
-          </span>
+          )}
         </div>
       </header>
 
@@ -447,7 +492,7 @@ export const AddExpenseScreen: React.FC<AddExpenseScreenProps> = ({
                 <span className="text-xs font-semibold text-saffron-dark dark:text-saffron-light">
                   Available Balance
                 </span>
-                {parsedAmount > 0 && (
+                {currentBudget > 0 && parsedAmount > 0 && (
                   <span className="text-xs font-medium text-saffron-dark/80 dark:text-saffron-light/85 tabular-nums">
                     After {isEditing ? 'update' : 'entry'}:{' '}
                     <strong
@@ -463,13 +508,19 @@ export const AddExpenseScreen: React.FC<AddExpenseScreenProps> = ({
                 )}
               </div>
             </div>
-            <span
-              className={`privacy-amt text-xl font-extrabold tabular-nums ${
-                remaining < 0 ? 'text-danger' : 'text-deep-green'
-              }`}
-            >
-              {formatRupees(remaining)}
-            </span>
+            {currentBudget > 0 ? (
+              <span
+                className={`privacy-amt text-xl font-extrabold tabular-nums ${
+                  remaining < 0 ? 'text-danger' : 'text-deep-green'
+                }`}
+              >
+                {formatRupees(remaining)}
+              </span>
+            ) : (
+              <span className="text-sm font-bold text-saffron-dark/80 dark:text-saffron-light/85">
+                No budget set
+              </span>
+            )}
           </div>
 
           {!isEditing && templates.length > 0 && (
@@ -493,7 +544,7 @@ export const AddExpenseScreen: React.FC<AddExpenseScreenProps> = ({
                     setShowQuickBar((p) => !p);
                     setQuickFeedback(null);
                   }}
-                  className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-all active:scale-95 ${
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-[transform,background-color,color,border-color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-95 ${
                     showQuickBar
                       ? 'bg-saffron-container text-saffron-dark dark:text-saffron-light'
                       : 'glass-panel text-text-secondary hover:text-text-primary'
@@ -663,7 +714,7 @@ export const AddExpenseScreen: React.FC<AddExpenseScreenProps> = ({
                     type="button"
                     aria-pressed={selected}
                     onClick={() => setPaymentMethod(m.id)}
-                    className={`flex h-10 items-center justify-center rounded-xl border text-xs font-bold transition-all ${
+                    className={`flex h-10 items-center justify-center rounded-xl border text-xs font-bold transition-[transform,background-color,color,border-color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                       selected
                         ? 'border-transparent text-white shadow-sm'
                         : 'glass-panel-subtle border-divider text-text-secondary hover:text-text-primary'

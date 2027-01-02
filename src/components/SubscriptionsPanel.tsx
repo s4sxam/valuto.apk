@@ -13,6 +13,7 @@ import {
   computeSubscriptionOverview,
   SUBSCRIPTION_PRESETS,
 } from '../domain/subscriptions';
+import { Reminder, SpaceType } from '../types/models';
 import { formatDatabaseActionError } from '../utils/dataSanitizers';
 import { formatRupees, sanitizeNumericInput } from '../utils/formatters';
 import { AnimatedNumber } from './AnimatedNumber';
@@ -35,8 +36,10 @@ function readJsonMap<T>(key: string): Record<string, T> {
 }
 
 export const SubscriptionsPanel: React.FC = () => {
-  const { reminders, categories, addReminder, toggleReminderPaid, showToast } =
+  const { reminders, family, categories, addReminder, toggleReminderPaid, showToast } =
     useVaulto();
+  const [payPrompt, setPayPrompt] = useState<Reminder | null>(null);
+  const [paySpace, setPaySpace] = useState<SpaceType>(SpaceType.PERSONAL);
 
   const [reviewedMap, setReviewedMap] = useState<Record<string, number>>(() =>
     readJsonMap<number>(REVIEW_KEY)
@@ -385,14 +388,19 @@ export const SubscriptionsPanel: React.FC = () => {
                 {!item.isPaid && (
                   <button
                     type="button"
-                    onClick={() =>
-                      void toggleReminderPaid(item.reminder, true).catch((err) =>
-                        showToast(
-                          formatDatabaseActionError(err, 'Could not mark paid.'),
-                          'warning'
-                        )
-                      )
-                    }
+                    onClick={() => {
+                      if (family) {
+                        setPaySpace(SpaceType.PERSONAL);
+                        setPayPrompt(item.reminder);
+                      } else {
+                        void toggleReminderPaid(item.reminder, true, SpaceType.PERSONAL).catch((err) =>
+                          showToast(
+                            formatDatabaseActionError(err, 'Could not mark paid.'),
+                            'warning'
+                          )
+                        );
+                      }
+                    }}
                     className="tactile-press inline-flex h-8 cursor-pointer items-center rounded-xl bg-deep-green/12 px-2.5 text-[11px] font-bold text-deep-green hover:bg-deep-green/20"
                   >
                     Pay
@@ -401,6 +409,83 @@ export const SubscriptionsPanel: React.FC = () => {
               </div>
             </div>
           ))}
+        </div>
+      )}
+      {payPrompt && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="sub-space-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm"
+          onClick={() => setPayPrompt(null)}
+        >
+          <div
+            className="glass-panel w-full max-w-sm rounded-3xl p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 id="sub-space-title" className="text-base font-extrabold text-text-primary">
+              Log to Personal or Family?
+            </h3>
+            <p className="mt-1 text-xs text-text-secondary">
+              Choose which ledger should record{' '}
+              <span className="font-semibold text-text-primary">{payPrompt.title}</span> (
+              {formatRupees(payPrompt.amount)}).
+            </p>
+            <div className="mt-4 grid grid-cols-2 gap-2" role="radiogroup" aria-label="Target ledger">
+              <button
+                type="button"
+                role="radio"
+                aria-checked={paySpace === SpaceType.PERSONAL}
+                onClick={() => setPaySpace(SpaceType.PERSONAL)}
+                className={`h-10 rounded-xl border text-xs font-bold transition-colors ${
+                  paySpace === SpaceType.PERSONAL
+                    ? 'border-personal-purple bg-personal-purple text-white'
+                    : 'border-divider bg-surface-variant/60 text-text-secondary hover:text-text-primary'
+                }`}
+              >
+                Personal
+              </button>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={paySpace === SpaceType.FAMILY}
+                onClick={() => setPaySpace(SpaceType.FAMILY)}
+                className={`h-10 rounded-xl border text-xs font-bold transition-colors ${
+                  paySpace === SpaceType.FAMILY
+                    ? 'border-family-blue bg-family-blue text-white'
+                    : 'border-divider bg-surface-variant/60 text-text-secondary hover:text-text-primary'
+                }`}
+              >
+                Family
+              </button>
+            </div>
+            <div className="mt-4 flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setPayPrompt(null)}
+                className="h-10 flex-1 rounded-xl border border-divider bg-surface-variant/70 text-xs font-bold text-text-secondary hover:text-text-primary"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = paySpace;
+                  const reminder = payPrompt;
+                  setPayPrompt(null);
+                  void toggleReminderPaid(reminder, true, target).catch((err) =>
+                    showToast(
+                      formatDatabaseActionError(err, 'Could not mark paid.'),
+                      'warning'
+                    )
+                  );
+                }}
+                className="h-10 flex-1 rounded-xl bg-deep-green text-xs font-bold text-white hover:bg-[#15703e]"
+              >
+                Confirm &amp; Log
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>
