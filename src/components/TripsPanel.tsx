@@ -95,6 +95,16 @@ export const TripsPanel: React.FC<TripsPanelProps> = ({
       showToast('Enter a trip name and positive budget', 'warning');
       return;
     }
+    const isValidDate = (d: string) =>
+      /^(20\d{2})-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/.test(d);
+    if ((startDate && !isValidDate(startDate)) || (endDate && !isValidDate(endDate))) {
+      showToast('Enter valid dates between 2000 and 2099', 'warning');
+      return;
+    }
+    if (startDate && endDate && endDate < startDate) {
+      showToast('End date cannot be earlier than start date', 'warning');
+      return;
+    }
     setSaving(true);
     try {
       const payload = {
@@ -216,6 +226,8 @@ export const TripsPanel: React.FC<TripsPanelProps> = ({
               </span>
               <input
                 type="date"
+                min="2000-01-01"
+                max="2099-12-31"
                 value={startDate}
                 onChange={(e) => setStartDate(e.target.value)}
                 className="glass-input h-10 rounded-xl px-3.5 text-sm text-text-primary outline-none focus:border-saffron"
@@ -227,6 +239,8 @@ export const TripsPanel: React.FC<TripsPanelProps> = ({
               </span>
               <input
                 type="date"
+                min="2000-01-01"
+                max="2099-12-31"
                 value={endDate}
                 onChange={(e) => setEndDate(e.target.value)}
                 className="glass-input h-10 rounded-xl px-3.5 text-sm text-text-primary outline-none focus:border-saffron"
@@ -409,7 +423,11 @@ export const TripsPanel: React.FC<TripsPanelProps> = ({
 
                 <button
                   type="button"
-                  onClick={() => setActiveTripId(isExpanded ? null : trip.id)}
+                  onClick={() => {
+                    setActiveTripId(isExpanded ? null : trip.id);
+                    setItemTitle('');
+                    setItemAmount('');
+                  }}
                   className="glass-panel-subtle flex h-8 items-center justify-center rounded-xl text-xs font-bold text-text-primary hover:bg-surface-variant"
                 >
                   {isExpanded ? 'Hide items' : `Manage items (${trip.items.length})`}

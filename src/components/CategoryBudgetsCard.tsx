@@ -1,6 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Plus, Trash2 } from 'lucide-react';
 import { useVaulto } from '../context/VaultoContext';
+import { addAmounts } from '../domain/money';
 import { formatDatabaseActionError } from '../utils/dataSanitizers';
 import { formatRupees, sanitizeNumericInput } from '../utils/formatters';
 import { CategoryIconBox } from './CategoryIcon';
@@ -27,10 +28,17 @@ export const CategoryBudgetsCard: React.FC<CategoryBudgetsCardProps> = ({
   const [limitInput, setLimitInput] = useState('');
   const [saving, setSaving] = useState(false);
 
+  useEffect(() => {
+    if (categories.length === 0) return;
+    if (!categories.some((c) => c.name === selectedCat)) {
+      setSelectedCat(categories[0].name);
+    }
+  }, [categories, selectedCat]);
+
   const spentByCategory = useMemo(() => {
     const map = new Map<string, number>();
     for (const e of expenses) {
-      map.set(e.categoryName, (map.get(e.categoryName) ?? 0) + e.amount);
+      map.set(e.categoryName, addAmounts(map.get(e.categoryName) ?? 0, e.amount));
     }
     return map;
   }, [expenses]);

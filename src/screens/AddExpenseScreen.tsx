@@ -13,10 +13,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { CategoryChip } from '../components/CategoryChip';
-import {
-  CategoryIcon,
-  CUSTOM_CATEGORY_ICONS,
-} from '../components/CategoryIcon';
+import { CategoryIcon } from '../components/CategoryIcon';
 import { LiquidButton } from '../components/LiquidButton';
 import { QuickTemplatesBar } from '../components/QuickTemplatesBar';
 import { SmoothAccordion } from '../components/SmoothAccordion';
@@ -29,7 +26,8 @@ import {
   SplitDraftParticipant,
 } from '../domain/expenseSplit';
 import { learnMerchantRule, matchMerchantRule, readMerchantRules } from '../domain/merchantRules';
-import { formatMoneyExact, sumAmounts, toMinorUnits } from '../domain/money';
+import { formatMoneyExact, subtractAmounts, sumAmounts, toMinorUnits } from '../domain/money';
+import { CUSTOM_CATEGORY_ICONS } from '../utils/categoryIcons';
 import { parseQuickEntry } from '../domain/quickEntry';
 import { Category, Expense, ExpenseTemplate, PaymentMethod, SpaceType } from '../types/models';
 import { MAX_EXPENSE_AMOUNT, PAYMENT_METHODS } from '../utils/constants';
@@ -990,8 +988,8 @@ export const AddExpenseScreen: React.FC<AddExpenseScreenProps> = ({
                 ))}
 
                 {(() => {
-                  const sum = splitLines.reduce((s, l) => s + (Number(l.amount) || 0), 0);
-                  const diff = (Number(amount) || 0) - sum;
+                  const sum = sumAmounts(splitLines.map((l) => Number(l.amount) || 0));
+                  const diff = subtractAmounts(Number(amount) || 0, sum);
                   return (
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
                       <button

@@ -13,7 +13,7 @@ import { formatRupees } from '../utils/formatters';
 interface AnomalyAlertsBannerProps {
   expenses: readonly Expense[];
   reminders: readonly Reminder[];
-  onDeleteExpense?: (id: string) => void;
+  onDeleteExpense?: (id: string) => void | Promise<void>;
   onOpenPlanner?: () => void;
 }
 
@@ -24,6 +24,7 @@ export const AnomalyAlertsBanner: React.FC<AnomalyAlertsBannerProps> = ({
   onOpenPlanner,
 }) => {
   const [dismissed, setDismissed] = useState<Set<string>>(() => new Set());
+  const [busyKey, setBusyKey] = useState<string | null>(null);
   const [billHistory, setBillHistory] = useState(() => readBillHistory());
 
   useEffect(() => {
@@ -85,13 +86,21 @@ export const AnomalyAlertsBanner: React.FC<AnomalyAlertsBannerProps> = ({
             {onDeleteExpense && dup.expenseIds.length >= 2 && (
               <button
                 type="button"
-                onClick={() => {
+                disabled={busyKey === dup.key}
+                onClick={async () => {
                   const extraId = dup.expenseIds[dup.expenseIds.length - 1];
-                  onDeleteExpense(extraId);
-                  dismiss(dup.key);
+                  setBusyKey(dup.key);
+                  try {
+                    await Promise.resolve(onDeleteExpense(extraId));
+                    dismiss(dup.key);
+                  } catch {
+                    // Caller displays error toast; keep alert visible so user can retry.
+                  } finally {
+                    setBusyKey((prev) => (prev === dup.key ? null : prev));
+                  }
                 }}
                 title="Remove duplicate entry"
-                className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg bg-danger/10 px-2 text-[10px] font-bold text-danger hover:bg-danger/20"
+                className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg bg-danger/10 px-2 text-[10px] font-bold text-danger hover:bg-danger/20 disabled:opacity-50"
               >
                 <Trash2 size={11} />
                 <span>Remove 1</span>

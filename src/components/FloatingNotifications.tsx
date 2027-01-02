@@ -2,13 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   BellOff,
-  BellRing,
   Clock,
-  Flame,
-  Sparkles,
   Star,
-  Trophy,
-  Wind,
   X,
 } from 'lucide-react';
 import { useNotifications } from '../context/NotificationContext';
@@ -18,23 +13,9 @@ import {
   ValutoNotification,
 } from '../domain/notificationEngine';
 import { AppRoute } from '../types/models';
+import { getMoodIcon } from '../utils/notificationIcons';
 
 const AUTO_DISMISS_MS = 7500;
-
-export function getMoodIcon(mood: NotificationMood) {
-  switch (mood) {
-    case 'motivation':
-      return Flame;
-    case 'calm':
-      return Wind;
-    case 'playful':
-      return Sparkles;
-    case 'reminder':
-      return BellRing;
-    case 'celebration':
-      return Trophy;
-  }
-}
 
 interface FloatingCardProps {
   item: ValutoNotification;

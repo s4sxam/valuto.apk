@@ -29,7 +29,8 @@ import {
   VolumeX,
   XCircle,
 } from 'lucide-react';
-import { AVATAR_PRESETS, AvatarBadge } from '../components/AvatarBadge';
+import { AvatarBadge } from '../components/AvatarBadge';
+import { AVATAR_PRESETS } from '../utils/avatarPresets';
 import { CategoryBudgetsCard } from '../components/CategoryBudgetsCard';
 import { CategoryIconBox } from '../components/CategoryIcon';
 import { CsvImportPreviewModal } from '../components/CsvImportPreviewModal';
@@ -1263,16 +1264,18 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               if (!uid) return;
               setBackingUp(true);
               try {
+                const effectiveSpace =
+                  activeSpace === SpaceType.FAMILY && family ? SpaceType.FAMILY : SpaceType.PERSONAL;
                 const ownerOrFamilyId =
-                  activeSpace === SpaceType.FAMILY && family ? family.id : uid;
+                  effectiveSpace === SpaceType.FAMILY && family ? family.id : uid;
                 const [allExp, allInc] = await Promise.all([
-                  budgetRepository.fetchAllExpenses(activeSpace, ownerOrFamilyId),
+                  budgetRepository.fetchAllExpenses(effectiveSpace, ownerOrFamilyId),
                   financeRepository.fetchAllIncomes(uid),
                 ]);
                 downloadJsonBackup(
                   {
                     exportedAt: new Date().toISOString(),
-                    spaceType: activeSpace,
+                    spaceType: effectiveSpace,
                     month,
                     year,
                     profile: profile

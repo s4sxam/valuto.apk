@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Bell,
   ChevronDown,
@@ -35,7 +35,8 @@ import {
   playMoodChime,
   SOUND_PACK_META,
 } from '../utils/soundFx';
-import { getMoodIcon } from './FloatingNotifications';
+import { getMoodIcon } from '../utils/notificationIcons';
+import { getNativeNotificationPermissionState } from '../utils/notificationBridge';
 import { SmoothAccordion } from './SmoothAccordion';
 import { TactileSwitch } from './TactileSwitch';
 
@@ -79,9 +80,21 @@ export const NotificationSettingsCard: React.FC<{
   } = useNotifications();
 
   const [browserState, setBrowserState] = useState<'granted' | 'denied' | 'default' | 'unsupported'>(() => {
+    if (nativeSupported) return 'default';
     if (typeof window === 'undefined' || !('Notification' in window)) return 'unsupported';
     return Notification.permission;
   });
+
+  useEffect(() => {
+    if (!nativeSupported) return;
+    let active = true;
+    void getNativeNotificationPermissionState().then((state) => {
+      if (active) setBrowserState(state);
+    });
+    return () => {
+      active = false;
+    };
+  }, [nativeSupported]);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [labOpen, setLabOpen] = useState(false);
 
@@ -109,9 +122,17 @@ export const NotificationSettingsCard: React.FC<{
     const res = await requestBrowserPermission();
     setBrowserState(res);
     if (res === 'granted') {
-      showToast?.('Background browser alerts enabled!', 'success');
+      showToast?.(
+        nativeSupported ? 'Android notifications enabled!' : 'Background browser alerts enabled!',
+        'success'
+      );
     } else if (res === 'denied') {
-      showToast?.('Browser alerts are blocked in site settings.', 'warning');
+      showToast?.(
+        nativeSupported
+          ? 'Notifications are blocked in Android app settings.'
+          : 'Browser alerts are blocked in site settings.',
+        'warning'
+      );
     } else if (res === 'unsupported') {
       showToast?.('Browser notifications are not supported here.', 'info');
     }
@@ -434,7 +455,9 @@ export const NotificationSettingsCard: React.FC<{
               <div>
                 <p className="text-sm font-semibold text-text-primary">OS / Background Alerts</p>
                 <p className="text-[11px] text-text-secondary">
-                  Service worker alerts when the tab is hidden
+                  {nativeSupported
+                    ? 'Android alerts & daily reminders when Valuto is closed'
+                    : 'Service worker alerts when the tab is hidden'}
                 </p>
               </div>
             </div>

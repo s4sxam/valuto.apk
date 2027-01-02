@@ -27,6 +27,7 @@ import {
   computeTopCategories,
   computeYearlyWrapped,
 } from '../domain/insights';
+import { sumAmounts } from '../domain/money';
 import {
   getMonthlyWrappedUnlockStatus,
   getYearlyWrappedUnlockStatus,
@@ -123,8 +124,17 @@ export const MonthlyWrappedCard: React.FC<MonthlyWrappedCardProps> = ({
   const canViewStory = activeUnlock.unlocked || previewUnlocked[mode];
 
   useEffect(() => {
-    if (mode !== 'yearly' || !canViewStory || !ownerOrFamilyId || !uid) return;
+    if (!ownerOrFamilyId || !uid) {
+      setYearExpenses(null);
+      setYearIncomes(null);
+      setLoadingYear(false);
+      setYearError(null);
+      return;
+    }
+    if (mode !== 'yearly' || !canViewStory) return;
     let cancelled = false;
+    setYearExpenses(null);
+    setYearIncomes(null);
     setLoadingYear(true);
     setYearError(null);
     Promise.all([
@@ -201,9 +211,7 @@ export const MonthlyWrappedCard: React.FC<MonthlyWrappedCardProps> = ({
 
   const yearlyTotalIncome = useMemo(() => {
     if (!yearIncomes) return 0;
-    return yearIncomes
-      .filter((i) => i.year === year)
-      .reduce((sum, i) => sum + i.amount, 0);
+    return sumAmounts(yearIncomes.filter((i) => i.year === year).map((i) => i.amount));
   }, [yearIncomes, year]);
 
   const yearlyWrapped = useMemo(() => {

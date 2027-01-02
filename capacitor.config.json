@@ -28,6 +28,10 @@
       "autoUpdate": false,
       "statsUrl": "",
       "appReadyTimeout": 20000
+    },
+    "LocalNotifications": {
+      "smallIcon": "ic_stat_valuto",
+      "iconColor": "#FF6B00"
     }
   }
 }

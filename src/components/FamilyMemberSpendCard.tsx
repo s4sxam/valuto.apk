@@ -10,6 +10,7 @@ import {
   YAxis,
 } from 'recharts';
 import { useVaulto } from '../context/VaultoContext';
+import { addAmounts } from '../domain/money';
 import { Expense, FamilyGroup } from '../types/models';
 import { BAR_COLORS } from '../utils/constants';
 import { formatRupees } from '../utils/formatters';
@@ -96,7 +97,7 @@ export const FamilyMemberSpendCard: React.FC<FamilyMemberSpendCardProps> = ({
 
     let grandTotal = 0;
     for (const exp of expenses) {
-      grandTotal += exp.amount;
+      grandTotal = addAmounts(grandTotal, exp.amount);
       const key = exp.userId || exp.userName;
       let entry = agg.get(key);
       if (!entry) {
@@ -120,11 +121,11 @@ export const FamilyMemberSpendCard: React.FC<FamilyMemberSpendCardProps> = ({
           entry.avatarKey = exp.userEmoji;
         }
       }
-      entry.amount += exp.amount;
+      entry.amount = addAmounts(entry.amount, exp.amount);
       entry.count += 1;
       entry.catTotals.set(
         exp.categoryName,
-        (entry.catTotals.get(exp.categoryName) ?? 0) + exp.amount
+        addAmounts(entry.catTotals.get(exp.categoryName) ?? 0, exp.amount)
       );
     }
 

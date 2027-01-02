@@ -418,6 +418,8 @@ export const VaultoProvider: React.FC<{ children: React.ReactNode }> = ({
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [family, setFamily] = useState<FamilyGroup | null>(null);
+  const familyRef = useRef<FamilyGroup | null>(null);
+  familyRef.current = family;
   const [joinRequests, setJoinRequests] = useState<FamilyJoinRequest[]>([]);
   const [memberPublicProfiles, setMemberPublicProfiles] = useState<
     Record<string, PublicProfile>
@@ -547,6 +549,17 @@ export const VaultoProvider: React.FC<{ children: React.ReactNode }> = ({
     setToast(null);
   }, []);
 
+  const setSpace = useCallback(
+    (space: SpaceType) => {
+      if (space === SpaceType.FAMILY && !familyRef.current) {
+        showToast('Create or join a family group first to use Family space.', 'info');
+        return;
+      }
+      setActiveSpace(space);
+    },
+    [showToast]
+  );
+
   const lastSyncToastAt = useRef<number>(0);
   const handleSubscriptionError = useCallback(
     (err: Error) => {
@@ -593,6 +606,7 @@ export const VaultoProvider: React.FC<{ children: React.ReactNode }> = ({
         setAuthUser(null);
         setProfile(null);
         setFamily(null);
+        setActiveSpace(SpaceType.PERSONAL);
         setJoinRequests([]);
         setMemberPublicProfiles({});
         setExpenses([]);
@@ -2400,7 +2414,7 @@ export const VaultoProvider: React.FC<{ children: React.ReactNode }> = ({
       toast,
       showToast,
       dismissToast,
-      setSpace: setActiveSpace,
+      setSpace,
       setMonth,
       signInWithGoogle,
       signOut,
@@ -2515,6 +2529,7 @@ export const VaultoProvider: React.FC<{ children: React.ReactNode }> = ({
       toast,
       showToast,
       dismissToast,
+      setSpace,
       setMonth,
       signInWithGoogle,
       signOut,

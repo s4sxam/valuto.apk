@@ -154,9 +154,9 @@ export const PlannerScreen: React.FC = () => {
 
   const planSummary = useMemo(() => {
     const active = plans.filter((p) => !p.purchased);
-    const totalTarget = active.reduce((s, p) => s + p.targetAmount, 0);
-    const totalSaved = active.reduce((s, p) => s + p.savedAmount, 0);
-    const totalMonthlyCommit = active.reduce((s, p) => s + p.monthlySave, 0);
+    const totalTarget = sumAmounts(active.map((p) => p.targetAmount));
+    const totalSaved = sumAmounts(active.map((p) => p.savedAmount));
+    const totalMonthlyCommit = sumAmounts(active.map((p) => p.monthlySave));
     return {
       activeCount: active.length,
       totalTarget,
@@ -229,7 +229,18 @@ export const PlannerScreen: React.FC = () => {
     e.preventDefault();
     const amt = Number(rAmount);
     const day = Number(rDueDay);
-    if (!rTitle.trim() || !amt || amt <= 0 || day < 1 || day > 31) return;
+    if (!rTitle.trim()) {
+      showToast('Enter a reminder title', 'warning');
+      return;
+    }
+    if (!Number.isFinite(amt) || amt <= 0) {
+      showToast('Enter a valid amount greater than ₹0', 'warning');
+      return;
+    }
+    if (!Number.isInteger(day) || day < 1 || day > 31) {
+      showToast('Due day must be between 1 and 31', 'warning');
+      return;
+    }
 
     const matched = categories.find((c) => c.name === rCategory);
     const payload = {
@@ -259,14 +270,31 @@ export const PlannerScreen: React.FC = () => {
   const handleCreatePlan = async (e: React.FormEvent) => {
     e.preventDefault();
     const target = Number(pTarget);
-    if (!pTitle.trim() || !target || target <= 0) return;
+    const savedAmt = pSaved.trim() ? Number(pSaved) : 0;
+    const monthlyAmt = pMonthly.trim() ? Number(pMonthly) : 0;
+    if (!pTitle.trim()) {
+      showToast('Enter a plan title', 'warning');
+      return;
+    }
+    if (!Number.isFinite(target) || target <= 0) {
+      showToast('Enter a target cost greater than ₹0', 'warning');
+      return;
+    }
+    if (!Number.isFinite(savedAmt) || savedAmt < 0) {
+      showToast('Saved amount cannot be negative', 'warning');
+      return;
+    }
+    if (!Number.isFinite(monthlyAmt) || monthlyAmt < 0) {
+      showToast('Monthly save cannot be negative', 'warning');
+      return;
+    }
 
     const matched = categories.find((c) => c.name === pCategory);
     const payload = {
       title: pTitle.trim(),
       targetAmount: target,
-      savedAmount: Number(pSaved) || 0,
-      monthlySave: Number(pMonthly) || 0,
+      savedAmount: savedAmt,
+      monthlySave: monthlyAmt,
       priority: pPriority,
       targetDate: pDate,
       categoryName: matched?.name || pCategory,

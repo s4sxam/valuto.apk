@@ -24,7 +24,7 @@ import {
   PERSONALITY_META,
 } from '../domain/notificationEngine';
 import { AppRoute } from '../types/models';
-import { getMoodIcon } from './FloatingNotifications';
+import { getMoodIcon } from '../utils/notificationIcons';
 
 interface NotificationCenterModalProps {
   onNavigate: (route: AppRoute) => void;

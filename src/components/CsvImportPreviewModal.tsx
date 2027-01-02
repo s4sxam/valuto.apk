@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Check, Loader2, Sparkles, X } from 'lucide-react';
 import { ParsedImportRow } from '../domain/csvImport';
+import { sumAmounts } from '../domain/money';
 import { Category } from '../types/models';
 import { formatRupees } from '../utils/formatters';
 
@@ -35,7 +36,7 @@ export const CsvImportPreviewModal: React.FC<CsvImportPreviewModalProps> = ({
   );
 
   const selectedTotal = useMemo(
-    () => selectedRows.reduce((sum, r) => sum + r.amount, 0),
+    () => sumAmounts(selectedRows.map((r) => r.amount)),
     [selectedRows]
   );
 

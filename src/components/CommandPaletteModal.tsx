@@ -83,6 +83,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     plans,
     trips,
     receipts,
+    family,
     activeSpace,
     setSpace,
     togglePrivacyMode,
@@ -161,16 +162,20 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         onNavigate('tools');
       },
     },
-    {
-      id: 'act-space',
-      label: `Switch to ${activeSpace === SpaceType.PERSONAL ? 'Family' : 'Personal'} Space`,
-      hint: 'S',
-      icon: <Repeat size={14} />,
-      run: () => {
-        setSpace(activeSpace === SpaceType.PERSONAL ? SpaceType.FAMILY : SpaceType.PERSONAL);
-        onClose();
-      },
-    },
+    ...(family || activeSpace === SpaceType.FAMILY
+      ? [
+          {
+            id: 'act-space',
+            label: `Switch to ${activeSpace === SpaceType.PERSONAL ? 'Family' : 'Personal'} Space`,
+            hint: 'S',
+            icon: <Repeat size={14} />,
+            run: () => {
+              setSpace(activeSpace === SpaceType.PERSONAL ? SpaceType.FAMILY : SpaceType.PERSONAL);
+              onClose();
+            },
+          },
+        ]
+      : []),
     {
       id: 'act-privacy',
       label: privacyMode ? 'Show Amounts' : 'Blur Amounts (Privacy)',

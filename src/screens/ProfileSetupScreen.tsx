@@ -10,7 +10,8 @@ import {
   Trash2,
   XCircle,
 } from 'lucide-react';
-import { AVATAR_PRESETS, AvatarBadge } from '../components/AvatarBadge';
+import { AvatarBadge } from '../components/AvatarBadge';
+import { AVATAR_PRESETS } from '../utils/avatarPresets';
 import { useVaulto } from '../context/VaultoContext';
 import {
   formatDatabaseActionError,

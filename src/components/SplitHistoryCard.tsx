@@ -145,7 +145,20 @@ export const SplitHistoryCard: React.FC<SplitHistoryCardProps> = ({
           .map((s) => s.trim())
           .filter(Boolean)
           .slice(0, 20);
+        if (customNames.length === 1) {
+          showToast('Enter at least 2 names separated by commas, or leave blank to split evenly.', 'warning');
+          return;
+        }
         if (customNames.length > 0) {
+          const seen = new Set<string>();
+          for (const n of customNames) {
+            const key = n.toLowerCase();
+            if (seen.has(key)) {
+              showToast(`Duplicate participant name "${n}" in split list.`, 'warning');
+              return;
+            }
+            seen.add(key);
+          }
           const shares = splitAmountEqual(currentTotal, customNames.length);
           participants = customNames.map((name, idx) => ({
             name: name.slice(0, 30),

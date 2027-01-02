@@ -22,4 +22,14 @@ describe('warranty helpers', () => {
       getWarrantyStatus({ purchaseDate: '2026-01-01', warrantyMonths: 0 }, now).state
     ).toBe('none');
   });
+
+  it('clamps Jan 31 + 1 month expiry to Feb 28 instead of overflowing into March', () => {
+    const status = getWarrantyStatus(
+      { purchaseDate: '2026-01-31', warrantyMonths: 1 },
+      new Date(2026, 1, 20)
+    );
+    expect(status.expiryDate).toBe('2026-02-28');
+    expect(status.state).toBe('expiring');
+    expect(status.daysLeft).toBe(8);
+  });
 });

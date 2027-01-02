@@ -13,6 +13,7 @@ import {
 import { useVaulto } from '../context/VaultoContext';
 import { budgetRepository } from '../data/budgetRepository';
 import { financeRepository } from '../data/financeRepository';
+import { addAmounts, subtractAmounts, sumAmounts } from '../domain/money';
 import { Expense, Income, SpaceType } from '../types/models';
 import { formatRupees } from '../utils/formatters';
 
@@ -39,7 +40,12 @@ export const MultiMonthTrendCard: React.FC = () => {
   const uid = authUser?.uid;
 
   useEffect(() => {
-    if (!ownerOrFamilyId || !uid) return;
+    if (!ownerOrFamilyId || !uid) {
+      setAllExpenses([]);
+      setAllIncomes([]);
+      setLoading(false);
+      return;
+    }
     let cancelled = false;
     setLoading(true);
     Promise.all([
@@ -70,11 +76,11 @@ export const MultiMonthTrendCard: React.FC = () => {
     const incMap = new Map<string, number>();
     for (const e of allExpenses) {
       const k = `${e.year}-${e.month}`;
-      expMap.set(k, (expMap.get(k) ?? 0) + e.amount);
+      expMap.set(k, addAmounts(expMap.get(k) ?? 0, e.amount));
     }
     for (const inc of allIncomes) {
       const k = `${inc.year}-${inc.month}`;
-      incMap.set(k, (incMap.get(k) ?? 0) + inc.amount);
+      incMap.set(k, addAmounts(incMap.get(k) ?? 0, inc.amount));
     }
 
     const rows: { label: string; spent: number; income: number; net: number }[] = [];
@@ -89,20 +95,20 @@ export const MultiMonthTrendCard: React.FC = () => {
         label: range === 12 ? MONTH_SHORT[m - 1] : `${MONTH_SHORT[m - 1]} ${String(y).slice(2)}`,
         spent,
         income,
-        net: income - spent,
+        net: subtractAmounts(income, spent),
       });
     }
     return rows;
   }, [allExpenses, allIncomes, range, month, year]);
 
   const totals = useMemo(() => {
-    const spent = series.reduce((s, r) => s + r.spent, 0);
-    const income = series.reduce((s, r) => s + r.income, 0);
+    const spent = sumAmounts(series.map((r) => r.spent));
+    const income = sumAmounts(series.map((r) => r.income));
     return {
       spent,
       income,
       avgSpent: series.length > 0 ? Math.round(spent / series.length) : 0,
-      net: income - spent,
+      net: subtractAmounts(income, spent),
     };
   }, [series]);
 

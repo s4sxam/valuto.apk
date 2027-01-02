@@ -27,8 +27,8 @@ import { CategoryBudgetsCard } from '../components/CategoryBudgetsCard';
 import {
   CategoryIcon,
   CategoryIconBox,
-  resolveCategoryIcon,
 } from '../components/CategoryIcon';
+import { resolveCategoryIcon } from '../utils/categoryIcons';
 import { ExpenseRow } from '../components/ExpenseRow';
 import { FamilyMemberSpendCard } from '../components/FamilyMemberSpendCard';
 import { IncomeSection } from '../components/IncomeSection';
@@ -258,6 +258,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       await deleteExpense(id);
     } catch (err) {
       showToast(formatDatabaseActionError(err, 'Could not delete expense.'), 'warning');
+      throw err;
     }
   };
 
@@ -623,7 +624,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         <AnomalyAlertsBanner
           expenses={expenses}
           reminders={reminders}
-          onDeleteExpense={(id) => void handleDeleteExpense(id)}
+          onDeleteExpense={handleDeleteExpense}
           onOpenPlanner={onPlanner}
         />
 

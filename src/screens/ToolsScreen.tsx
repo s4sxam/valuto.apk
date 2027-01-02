@@ -71,6 +71,7 @@ import {
   downloadRangeExpensesCsv,
 } from '../utils/export';
 import { formatCalendarDate } from '../domain/dates';
+import { sumAmounts } from '../domain/money';
 import { formatDatabaseActionError } from '../utils/dataSanitizers';
 import { formatMonthYear, formatRupees, sanitizeNumericInput } from '../utils/formatters';
 
@@ -196,7 +197,14 @@ export const ToolsScreen: React.FC<ToolsScreenProps> = ({
   const handleExportRange = async () => {
     const ownerOrFamilyId =
       activeSpace === SpaceType.FAMILY ? family?.id : authUser?.uid;
-    if (!ownerOrFamilyId || !rangeFrom || !rangeTo) return;
+    if (!ownerOrFamilyId) {
+      showToast('Set up a family space or switch to Personal to export.', 'info');
+      return;
+    }
+    if (!rangeFrom || !rangeTo) {
+      showToast('Pick a valid start and end date', 'warning');
+      return;
+    }
     const fromMs = new Date(`${rangeFrom}T00:00:00`).getTime();
     const toMs = new Date(`${rangeTo}T23:59:59.999`).getTime();
     if (Number.isNaN(fromMs) || Number.isNaN(toMs) || fromMs > toMs) {
@@ -303,7 +311,7 @@ export const ToolsScreen: React.FC<ToolsScreenProps> = ({
   }, [simIncome, simFixed, simFood, simTransport, simLifestyle, simMisc]);
 
   const reminderTotal = useMemo(
-    () => reminders.reduce((s, r) => s + r.amount, 0),
+    () => sumAmounts(reminders.map((r) => r.amount)),
     [reminders]
   );
 
@@ -1306,6 +1314,8 @@ export const ToolsScreen: React.FC<ToolsScreenProps> = ({
                   <span className="text-xs font-semibold text-text-secondary">From</span>
                   <input
                     type="date"
+                    min="2000-01-01"
+                    max="2099-12-31"
                     value={rangeFrom}
                     onChange={(e) => setRangeFrom(e.target.value)}
                     className="glass-input h-10 rounded-xl px-3 text-xs font-bold text-text-primary outline-none"
@@ -1315,6 +1325,8 @@ export const ToolsScreen: React.FC<ToolsScreenProps> = ({
                   <span className="text-xs font-semibold text-text-secondary">To</span>
                   <input
                     type="date"
+                    min="2000-01-01"
+                    max="2099-12-31"
                     value={rangeTo}
                     onChange={(e) => setRangeTo(e.target.value)}
                     className="glass-input h-10 rounded-xl px-3 text-xs font-bold text-text-primary outline-none"

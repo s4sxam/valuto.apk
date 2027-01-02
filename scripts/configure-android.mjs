@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 
 const manifestUrl = new URL('../android/app/src/main/AndroidManifest.xml', import.meta.url);
 let manifest = readFileSync(manifestUrl, 'utf8');
@@ -32,7 +32,42 @@ if (!manifest.includes('android.permission.REQUEST_INSTALL_PACKAGES')) {
   manifest = manifest.replace('</manifest>', `    ${installPermission}\n</manifest>`);
 }
 
+// 2b) Set default Android notification small icon & accent color to the Valuto logo
+const notifIconMeta =
+  '<meta-data android:name="com.google.firebase.messaging.default_notification_icon" android:resource="@drawable/ic_stat_valuto" />';
+const notifColorMeta =
+  '<meta-data android:name="com.google.firebase.messaging.default_notification_color" android:resource="@color/valuto_notification_accent" />';
+if (!manifest.includes('default_notification_icon')) {
+  manifest = manifest.replace('</application>', `        ${notifIconMeta}\n    </application>`);
+}
+if (!manifest.includes('default_notification_color')) {
+  manifest = manifest.replace('</application>', `        ${notifColorMeta}\n    </application>`);
+}
+
 writeFileSync(manifestUrl, manifest);
+
+// 2c) Copy Valuto Android notification icons (status bar + large icon) and accent color resource
+const notifResSrcUrl = new URL('../android-template/res/', import.meta.url);
+const androidResUrl = new URL('../android/app/src/main/res/', import.meta.url);
+if (existsSync(notifResSrcUrl)) {
+  for (const entry of readdirSync(notifResSrcUrl, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const srcSub = new URL(`${entry.name}/`, notifResSrcUrl);
+    const dstSub = new URL(`${entry.name}/`, androidResUrl);
+    mkdirSync(dstSub, { recursive: true });
+    for (const file of readdirSync(srcSub, { withFileTypes: true })) {
+      if (file.isFile()) {
+        copyFileSync(new URL(file.name, srcSub), new URL(file.name, dstSub));
+      }
+    }
+  }
+}
+const valuesDirUrl = new URL('values/', androidResUrl);
+mkdirSync(valuesDirUrl, { recursive: true });
+writeFileSync(
+  new URL('valuto_notification_colors.xml', valuesDirUrl),
+  '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="valuto_notification_accent">#FF6B00</color>\n</resources>\n'
+);
 
 // 3) Copy ApkUpdaterPlugin.java into the Android package directory
 const pluginSourceUrl = new URL('../android-template/ApkUpdaterPlugin.java', import.meta.url);

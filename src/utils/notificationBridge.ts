@@ -1,4 +1,10 @@
+import { Capacitor } from '@capacitor/core';
+import { LocalNotifications } from '@capacitor/local-notifications';
 import { MOOD_META, NotificationMood, ValutoNotification } from '../domain/notificationEngine';
+
+export const ANDROID_SMALL_NOTIFICATION_ICON = 'ic_stat_valuto';
+export const ANDROID_LARGE_NOTIFICATION_ICON = 'ic_valuto_large';
+export const ANDROID_NOTIFICATION_ICON_COLOR = '#FF6B00';
 
 const LEADER_CHANNEL = 'valuto_notif_leader_v1';
 const LEADER_LEASE_KEY = 'valuto_notif_leader_lease_v1';
@@ -121,21 +127,47 @@ export function createTabLeaderElection(
 }
 
 /**
- * Dispatches an OS-level notification via Service Worker when available (works better on Android PWA),
- * falling back cleanly to the Web Notification API.
+ * Dispatches an OS-level notification via native Capacitor LocalNotifications on Android,
+ * Service Worker when available (Android PWA), or Web Notification API.
  */
 export async function dispatchOsNotification(
   title: string,
   body: string,
   mood: NotificationMood
 ): Promise<boolean> {
+  const nativePlugin = getNativeLocalNotifications();
+  if (nativePlugin?.schedule) {
+    try {
+      const perm = await nativePlugin.checkPermissions?.();
+      if (perm?.display === 'granted') {
+        const instantId = 9200 + (Math.floor(Date.now() / 1000) % 700);
+        await nativePlugin.schedule({
+          notifications: [
+            {
+              id: instantId,
+              title,
+              body,
+              smallIcon: ANDROID_SMALL_NOTIFICATION_ICON,
+              largeIcon: ANDROID_LARGE_NOTIFICATION_ICON,
+              iconColor: ANDROID_NOTIFICATION_ICON_COLOR,
+              extra: { mood },
+            },
+          ],
+        });
+        return true;
+      }
+    } catch {
+      // fall through to web notifications if available
+    }
+  }
+
   if (typeof window === 'undefined' || !('Notification' in window)) return false;
   if (Notification.permission !== 'granted') return false;
 
   const opts: NotificationOptions = {
     body,
     icon: '/pwa-192x192.png',
-    badge: '/pwa-192x192.png',
+    badge: '/pwa-badge-96x96.png',
     tag: `valuto-${mood}`,
   };
 
@@ -159,7 +191,7 @@ export async function dispatchOsNotification(
   }
 }
 
-interface NativeLocalNotificationsPlugin {
+export interface NativeLocalNotificationsPlugin {
   checkPermissions?: () => Promise<{ display?: string }>;
   requestPermissions?: () => Promise<{ display?: string }>;
   cancel?: (opts: { notifications: Array<{ id: number }> }) => Promise<void>;
@@ -168,6 +200,9 @@ interface NativeLocalNotificationsPlugin {
       id: number;
       title: string;
       body: string;
+      smallIcon?: string;
+      largeIcon?: string;
+      iconColor?: string;
       schedule?: { at: Date; allowWhileIdle?: boolean };
       extra?: Record<string, string>;
     }>;
@@ -182,12 +217,46 @@ function getNativeLocalNotifications(): NativeLocalNotificationsPlugin | null {
       Plugins?: { LocalNotifications?: NativeLocalNotificationsPlugin };
     };
   }).Capacitor;
-  if (!cap?.isNativePlatform?.()) return null;
-  return cap.Plugins?.LocalNotifications ?? null;
+  const isNative = Boolean(cap?.isNativePlatform?.() || Capacitor.isNativePlatform());
+  if (!isNative) return null;
+  return cap?.Plugins?.LocalNotifications ?? (LocalNotifications as unknown as NativeLocalNotificationsPlugin);
 }
 
 export function isNativeLocalAlertsAvailable(): boolean {
   return Boolean(getNativeLocalNotifications()?.schedule);
+}
+
+let nativePermissionPrompted = false;
+
+export async function getNativeNotificationPermissionState(): Promise<
+  NotificationPermission | 'unsupported'
+> {
+  const plugin = getNativeLocalNotifications();
+  if (!plugin) return 'unsupported';
+  try {
+    const current = await plugin.checkPermissions?.();
+    if (current?.display === 'granted') return 'granted';
+    if (current?.display === 'denied') return 'denied';
+    return 'default';
+  } catch {
+    return 'unsupported';
+  }
+}
+
+export async function requestNativeNotificationPermission(): Promise<NotificationPermission | 'unsupported'> {
+  const plugin = getNativeLocalNotifications();
+  if (!plugin) return 'unsupported';
+  try {
+    const current = await plugin.checkPermissions?.();
+    if (current?.display === 'granted') return 'granted';
+    nativePermissionPrompted = true;
+    const requested = await plugin.requestPermissions?.();
+    if (requested?.display === 'granted') return 'granted';
+    if (requested?.display === 'denied') return 'denied';
+    return 'default';
+  } catch {
+    return 'unsupported';
+  }
 }
 
 /**
@@ -208,6 +277,10 @@ export async function syncNativeScheduledAlarms(
 
     const perm = await plugin.checkPermissions?.();
     if (perm?.display !== 'granted') {
+      if (nativePermissionPrompted || perm?.display === 'denied') {
+        return { synced: 0, supported: true };
+      }
+      nativePermissionPrompted = true;
       const req = await plugin.requestPermissions?.();
       if (req?.display !== 'granted') return { synced: 0, supported: true };
     }
@@ -223,6 +296,9 @@ export async function syncNativeScheduledAlarms(
         id: 9101 + idx,
         title: item.title,
         body: item.body,
+        smallIcon: ANDROID_SMALL_NOTIFICATION_ICON,
+        largeIcon: ANDROID_LARGE_NOTIFICATION_ICON,
+        iconColor: ANDROID_NOTIFICATION_ICON_COLOR,
         schedule: { at: item.at, allowWhileIdle: true },
         extra: { mood: item.mood },
       })),

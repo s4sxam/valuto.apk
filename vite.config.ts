@@ -31,7 +31,7 @@ export default defineConfig(({ command, mode }) => ({
         enabled: true,
         type: 'module',
       },
-      includeAssets: ['icon.svg', 'apple-touch-icon.png', 'icon.png'],
+      includeAssets: ['icon.svg', 'apple-touch-icon.png', 'icon.png', 'pwa-badge-96x96.png'],
       manifest: {
         id: '/',
         name: 'Valuto — Family & Personal Budget',

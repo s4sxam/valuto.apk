@@ -16,6 +16,7 @@ import {
 } from 'recharts';
 import { useVaulto } from '../context/VaultoContext';
 import { budgetRepository } from '../data/budgetRepository';
+import { addAmounts, subtractAmounts, sumAmounts } from '../domain/money';
 import { Expense, SpaceType } from '../types/models';
 import { formatMonthYear, formatRupees } from '../utils/formatters';
 
@@ -69,22 +70,22 @@ export const MonthComparisonCard: React.FC = () => {
   }, [activeSpace, ownerOrFamilyId, prevMonth, prevYear]);
 
   const prevTotal = useMemo(
-    () => prevExpenses.reduce((sum, e) => sum + e.amount, 0),
+    () => sumAmounts(prevExpenses.map((e) => e.amount)),
     [prevExpenses]
   );
 
-  const delta = totalSpent - prevTotal;
+  const delta = subtractAmounts(totalSpent, prevTotal);
   const deltaPct = prevTotal > 0 ? Math.round((delta / prevTotal) * 100) : null;
 
   const comparisonData = useMemo(() => {
     const map = new Map<string, { current: number; previous: number }>();
     for (const e of expenses) {
       const prev = map.get(e.categoryName) ?? { current: 0, previous: 0 };
-      map.set(e.categoryName, { ...prev, current: prev.current + e.amount });
+      map.set(e.categoryName, { ...prev, current: addAmounts(prev.current, e.amount) });
     }
     for (const e of prevExpenses) {
       const prev = map.get(e.categoryName) ?? { current: 0, previous: 0 };
-      map.set(e.categoryName, { ...prev, previous: prev.previous + e.amount });
+      map.set(e.categoryName, { ...prev, previous: addAmounts(prev.previous, e.amount) });
     }
     return Array.from(map.entries())
       .map(([name, vals]) => ({
@@ -92,7 +93,7 @@ export const MonthComparisonCard: React.FC = () => {
         fullName: name,
         [currLabel]: Math.round(vals.current),
         [prevLabel]: Math.round(vals.previous),
-        sortVal: vals.current + vals.previous,
+        sortVal: addAmounts(vals.current, vals.previous),
       }))
       .sort((a, b) => b.sortVal - a.sortVal)
       .slice(0, 5);

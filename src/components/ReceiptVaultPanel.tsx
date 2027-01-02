@@ -18,6 +18,7 @@ import { formatDatabaseActionError } from '../utils/dataSanitizers';
 import { formatRupees, generateId, sanitizeNumericInput } from '../utils/formatters';
 import {
   compressReceiptImage,
+  deleteReceiptPhotoLocal,
   getReceiptPhotoLocal,
   saveReceiptPhotoLocal,
 } from '../utils/receiptStorage';
@@ -99,14 +100,17 @@ export const ReceiptVaultPanel: React.FC<ReceiptVaultPanelProps> = ({
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     const amt = Number(amount);
-    if (!title.trim() || !(amt > 0) || !purchaseDate) {
-      showToast('Enter an item title, purchase date, and amount', 'warning');
+    const validDate =
+      /^(20\d{2})-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/.test(purchaseDate);
+    if (!title.trim() || !(amt > 0) || !validDate) {
+      showToast('Enter an item title, valid date (2000–2099), and positive amount', 'warning');
       return;
     }
     setSaving(true);
+    const id = generateId();
+    let storedLocal = false;
     try {
-      const id = generateId();
-      const storedLocal = Boolean(photoPreview && uid && await saveReceiptPhotoLocal(uid, id, photoPreview));
+      storedLocal = Boolean(photoPreview && uid && await saveReceiptPhotoLocal(uid, id, photoPreview));
       if (photoPreview && !storedLocal) {
         showToast('Browser blocked local photo storage; saving warranty metadata only.', 'info');
       }
@@ -123,6 +127,9 @@ export const ReceiptVaultPanel: React.FC<ReceiptVaultPanelProps> = ({
       });
       resetForm();
     } catch (err) {
+      if (storedLocal && uid) {
+        void deleteReceiptPhotoLocal(uid, id);
+      }
       showToast(formatDatabaseActionError(err, 'Could not save receipt.'), 'warning');
     } finally {
       setSaving(false);
@@ -236,6 +243,8 @@ export const ReceiptVaultPanel: React.FC<ReceiptVaultPanelProps> = ({
               </span>
               <input
                 type="date"
+                min="2000-01-01"
+                max="2099-12-31"
                 value={purchaseDate}
                 onChange={(e) => setPurchaseDate(e.target.value)}
                 className="glass-input h-10 rounded-xl px-3.5 text-sm text-text-primary outline-none focus:border-saffron"

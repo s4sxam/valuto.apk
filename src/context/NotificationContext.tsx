@@ -47,8 +47,11 @@ import {
   dispatchOsNotification,
   downloadWisdomQuoteCard,
   isNativeLocalAlertsAvailable,
+  requestNativeNotificationPermission,
   syncNativeScheduledAlarms,
 } from '../utils/notificationBridge';
+import { addAmounts, sumAmounts } from '../domain/money';
+import { getWarrantyStatus } from '../domain/warranty';
 import { countActionableReminders, getReminderStatus } from '../utils/reminderStatus';
 import { playMoodChime, triggerMoodHaptic } from '../utils/soundFx';
 import { formatRupees } from '../utils/formatters';
@@ -146,6 +149,9 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({
   const {
     authUser,
     profile,
+    family,
+    month,
+    year,
     privacyMode,
     totalSpent,
     currentBudget,
@@ -194,6 +200,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({
   const prevExpenseCountRef = useRef<number | null>(null);
   const prevFamilyCountRef = useRef<number | null>(null);
   const prevIncomeCountRef = useRef<number | null>(null);
+  const milestoneScopeRef = useRef<string>('');
   const digestCheckedRef = useRef(false);
 
   const isSuppressed = useMemo(
@@ -235,15 +242,15 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({
     }
 
     const todayExpenses = expenses.filter((e) => e.date >= todayStart);
-    const todaySpend = todayExpenses.reduce((sum, e) => sum + e.amount, 0);
+    const todaySpend = sumAmounts(todayExpenses.map((e) => e.amount));
     const categoryTotals: Record<string, number> = {};
     const categoryTodayMap: Record<string, number> = {};
     let educationCount = 0;
 
     for (const e of expenses) {
-      categoryTotals[e.categoryName] = (categoryTotals[e.categoryName] ?? 0) + e.amount;
+      categoryTotals[e.categoryName] = addAmounts(categoryTotals[e.categoryName] ?? 0, e.amount);
       if (e.date >= todayStart) {
-        categoryTodayMap[e.categoryName] = (categoryTodayMap[e.categoryName] ?? 0) + e.amount;
+        categoryTodayMap[e.categoryName] = addAmounts(categoryTodayMap[e.categoryName] ?? 0, e.amount);
       }
       if (e.categoryName.toLowerCase().includes('education')) {
         educationCount++;
@@ -280,15 +287,11 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({
     let expiringWarrantyTitle: string | undefined;
     let expiringWarrantyDays: number | undefined;
     for (const w of receipts) {
-      if (w.warrantyMonths <= 0 || !w.purchaseDate) continue;
-      const pDate = new Date(`${w.purchaseDate}T00:00:00`);
-      if (Number.isNaN(pDate.getTime())) continue;
-      const exp = new Date(pDate);
-      exp.setMonth(exp.getMonth() + w.warrantyMonths);
-      const dLeft = Math.ceil((exp.getTime() - now.getTime()) / 86_400_000);
-      if (dLeft >= 0 && dLeft <= 30 && (expiringWarrantyDays === undefined || dLeft < expiringWarrantyDays)) {
+      const status = getWarrantyStatus(w, now);
+      if (status.state !== 'expiring' || status.daysLeft === null) continue;
+      if (expiringWarrantyDays === undefined || status.daysLeft < expiringWarrantyDays) {
         expiringWarrantyTitle = w.title;
-        expiringWarrantyDays = dLeft;
+        expiringWarrantyDays = status.daysLeft;
       }
     }
 
@@ -303,7 +306,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({
       if (daysOld >= 7 && (unsettledSplitDays === undefined || daysOld > unsettledSplitDays)) {
         unsettledSplitTitle = s.title;
         unsettledSplitDays = daysOld;
-        unsettledSplitAmount = pending.reduce((acc, p) => acc + p.share, 0);
+        unsettledSplitAmount = sumAmounts(pending.map((p) => p.share));
       }
     }
 
@@ -329,7 +332,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({
     let activeTripSpentPct: number | undefined;
     for (const trip of trips) {
       if (trip.budget <= 0) continue;
-      const spent = trip.items.reduce((acc, it) => acc + it.amount, 0);
+      const spent = sumAmounts(trip.items.map((it) => it.amount));
       const pct = (spent / trip.budget) * 100;
       const endLeft = computeDaysUntil(trip.endDate);
       if ((endLeft === undefined || endLeft >= 0) && pct >= 60) {
@@ -554,8 +557,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({
       if (
         curPrefs.browserAlerts &&
         typeof window !== 'undefined' &&
-        'Notification' in window &&
-        Notification.permission === 'granted' &&
+        (nativeSupported || ('Notification' in window && Notification.permission === 'granted')) &&
         document.visibilityState === 'hidden'
       ) {
         const safeTitle = privacyBlurred ? maskAmountsInText(notif.title) : notif.title;
@@ -563,7 +565,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({
         void dispatchOsNotification(`Valuto · ${safeTitle}`, safeBody, notif.mood);
       }
     },
-    [privacyBlurred, updateLearning]
+    [nativeSupported, privacyBlurred, updateLearning]
   );
 
   // Release held queue gracefully once focus lock lifts (e.g., closing Add Expense or unlocking PIN)
@@ -575,9 +577,17 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({
   }, [isSuppressed, heldQueue]);
 
   // Session micro-triggers (milestones, first Education log, Pocket Money landing, Family Pulse)
+  const milestoneScopeKey = `${authUser?.uid ?? ''}_${activeSpace}_${family?.id ?? ''}_${year}_${month}`;
   useEffect(() => {
-    if (!isReady) return;
-    if (prevExpenseCountRef.current === null) {
+    if (!isReady) {
+      prevExpenseCountRef.current = null;
+      prevFamilyCountRef.current = null;
+      prevIncomeCountRef.current = null;
+      milestoneScopeRef.current = '';
+      return;
+    }
+    if (milestoneScopeRef.current !== milestoneScopeKey || prevExpenseCountRef.current === null) {
+      milestoneScopeRef.current = milestoneScopeKey;
       prevExpenseCountRef.current = expenses.length;
       prevFamilyCountRef.current = familyExpenses.length;
       prevIncomeCountRef.current = incomes.length;
@@ -669,7 +679,17 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({
     prevExpenseCountRef.current = expenses.length;
     prevFamilyCountRef.current = familyExpenses.length;
     prevIncomeCountRef.current = incomes.length;
-  }, [isReady, expenses, familyExpenses, incomes, activeSpace, authUser?.uid, emitNotification, updateLearning]);
+  }, [
+    isReady,
+    milestoneScopeKey,
+    expenses,
+    familyExpenses,
+    incomes,
+    activeSpace,
+    authUser?.uid,
+    emitNotification,
+    updateLearning,
+  ]);
 
   const setFlowSuppressed = useCallback((key: string, active: boolean) => {
     setSuppressionKeys((prev) => {
@@ -1223,13 +1243,18 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({
   const requestBrowserPermission = useCallback(async (): Promise<
     NotificationPermission | 'unsupported'
   > => {
+    if (nativeSupported) {
+      const perm = await requestNativeNotificationPermission();
+      updatePrefs({ browserAlerts: perm === 'granted' });
+      return perm;
+    }
     if (typeof window === 'undefined' || !('Notification' in window)) {
       return 'unsupported';
     }
     const perm = await Notification.requestPermission();
     updatePrefs({ browserAlerts: perm === 'granted' });
     return perm;
-  }, [updatePrefs]);
+  }, [nativeSupported, updatePrefs]);
 
   const value = useMemo<NotificationContextValue>(
     () => ({
