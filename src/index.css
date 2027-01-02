@@ -52,6 +52,7 @@
   html {
     scroll-behavior: smooth;
     -webkit-text-size-adjust: 100%;
+    overscroll-behavior-y: none;
   }
 
   html,
@@ -60,8 +61,7 @@
     background-color: var(--color-cream);
     color: var(--color-text-primary);
     min-height: 100%;
-    overflow-x: hidden;
-    overscroll-behavior-y: none;
+    overflow-x: clip;
     -webkit-overflow-scrolling: touch;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
     -webkit-font-smoothing: antialiased;

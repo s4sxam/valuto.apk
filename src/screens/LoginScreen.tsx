@@ -70,7 +70,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSignIn }) => {
   };
 
   return (
-    <div className="bg-glass-mesh relative min-h-screen overflow-x-hidden text-text-primary">
+    <div className="bg-glass-mesh relative min-h-screen overflow-x-clip text-text-primary">
       {/* Hairline Scroll Progress Bar */}
       <div
         aria-hidden="true"
