@@ -23,7 +23,7 @@
     "@capacitor/core": "^9.2.1",
     "@capacitor/splash-screen": "^9.0.3",
     "@capacitor/status-bar": "^9.0.4",
-    "@capgo/capacitor-updater": "^9",
+    "@capgo/capacitor-updater": "^9.1.9",
     "@supabase/supabase-js": "2.121.0",
     "lucide-react": "^0.475.0",
     "react": "^19.0.0",

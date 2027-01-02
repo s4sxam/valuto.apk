@@ -26,4 +26,17 @@ describe('updates', () => {
     expect(pickUpdate(m, '2.2.0', 20200, null)).toBeNull();
     expect(pickUpdate(m, '2.1.0', 20100, '2.2.0')).toBeNull();
   });
+  it('handles leading v, short semver, and rejects malformed versions or manifests', () => {
+    expect(isNewer('v2.2.0', '2.1.0')).toBe(true);
+    expect(isNewer('2.2', '2.1.9')).toBe(true);
+    expect(isNewer('bad', '2.1.0')).toBe(false);
+    expect(isNewer('2.2.0', 'bad')).toBe(false);
+    expect(pickUpdate(null, '2.1.0', 20100, null)).toBeNull();
+    expect(
+      pickUpdate({ ...m, apk: { url: 'http://insecure/a.apk', sha256: 'a' } }, '2.0.0', 20000, null)
+    ).toBeNull();
+    expect(
+      pickUpdate({ ...m, bundle: { url: 'https://x/b.zip', sha256: '' } }, '2.1.0', 20100, null)
+    ).toBeNull();
+  });
 });

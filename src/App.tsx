@@ -13,6 +13,7 @@ import { NotificationProvider, useNotifications } from './context/NotificationCo
 import { VaultoProvider, useVaulto } from './context/VaultoContext';
 import { LoginScreen } from './screens/LoginScreen';
 import { AppRoute, Expense, ExpenseTemplate, PaymentMethod, SpaceType } from './types/models';
+import { UpdatePrompt } from './updater/UpdatePrompt';
 import {
   hideNativeSplash,
   registerNativeBackHandler,
@@ -651,6 +652,7 @@ export function App() {
           <VaultoRouter />
         </NotificationProvider>
       </VaultoProvider>
+      <UpdatePrompt />
     </ErrorBoundary>
   );
 }

@@ -31,8 +31,10 @@ export class ErrorBoundary extends React.Component<
     ) {
       try {
         const key = 'valuto_chunk_retry_v1';
-        if (!window.sessionStorage.getItem(key)) {
-          window.sessionStorage.setItem(key, '1');
+        const lastAttempt = Number(window.sessionStorage.getItem(key) || '0');
+        const now = Date.now();
+        if (!Number.isFinite(lastAttempt) || now - lastAttempt > 15_000) {
+          window.sessionStorage.setItem(key, String(now));
           window.location.reload();
         }
       } catch {

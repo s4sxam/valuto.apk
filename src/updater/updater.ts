@@ -14,6 +14,30 @@ interface ApkUpdaterPlugin {
 }
 const ApkUpdater = registerPlugin<ApkUpdaterPlugin>('ApkUpdater');
 
+function readAttemptedVersion(): string | null {
+  try {
+    return localStorage.getItem(ATTEMPT_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function writeAttemptedVersion(version: string): void {
+  try {
+    localStorage.setItem(ATTEMPT_KEY, version);
+  } catch {
+    // ignore storage quota / privacy errors
+  }
+}
+
+function clearAttemptedVersion(): void {
+  try {
+    localStorage.removeItem(ATTEMPT_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export async function checkForUpdate(): Promise<Update | null> {
   if (Capacitor.getPlatform() !== 'android') return null;
 
@@ -25,9 +49,22 @@ export async function checkForUpdate(): Promise<Update | null> {
   });
   if (res.status !== 200) return null;
 
-  const manifest = typeof res.data === 'string' ? JSON.parse(res.data) : res.data;
+  let manifest: unknown = res.data;
+  if (typeof res.data === 'string') {
+    try {
+      manifest = JSON.parse(res.data);
+    } catch {
+      return null;
+    }
+  }
   const { build } = await App.getInfo();
-  return pickUpdate(manifest, __APP_VERSION__, Number(build), localStorage.getItem(ATTEMPT_KEY));
+  const numericBuild = Number(build);
+  return pickUpdate(
+    manifest as Parameters<typeof pickUpdate>[0],
+    __APP_VERSION__,
+    Number.isFinite(numericBuild) ? numericBuild : 0,
+    readAttemptedVersion()
+  );
 }
 
 export async function applyUpdate(
@@ -53,10 +90,10 @@ export async function applyUpdate(
       version: update.version,
       checksum: update.sha256,
     });
-    localStorage.setItem(ATTEMPT_KEY, update.version);
+    writeAttemptedVersion(update.version);
     await CapacitorUpdater.set({ id: bundle.id }); // restarts the app on the new code
   } catch (error) {
-    localStorage.removeItem(ATTEMPT_KEY);
+    clearAttemptedVersion();
     throw error;
   } finally {
     await listener.remove();

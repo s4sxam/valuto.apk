@@ -76,16 +76,18 @@ if (existsSync(gradleUrl)) {
   }
   if (!gradle.includes('signingConfigs')) {
     const signingBlock = `    signingConfigs {
-        release {
-            storeFile file('release.jks')
-            storePassword System.getenv('KEYSTORE_PASSWORD')
-            keyAlias System.getenv('KEY_ALIAS')
-            keyPassword System.getenv('KEY_PASSWORD')
+        if (file('release.jks').exists() && System.getenv('KEYSTORE_PASSWORD') && System.getenv('KEY_ALIAS') && System.getenv('KEY_PASSWORD')) {
+            release {
+                storeFile file('release.jks')
+                storePassword System.getenv('KEYSTORE_PASSWORD')
+                keyAlias System.getenv('KEY_ALIAS')
+                keyPassword System.getenv('KEY_PASSWORD')
+            }
         }
     }
     buildTypes {
         release {
-            if (file('release.jks').exists()) {
+            if (signingConfigs.findByName('release') != null) {
                 signingConfig signingConfigs.release
             }`;
     gradle = gradle.replace(/buildTypes\s*\{\s*release\s*\{/, signingBlock);

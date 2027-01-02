@@ -25,7 +25,8 @@ public class ApkUpdaterPlugin extends Plugin {
     public void install(PluginCall call) {
         String url = call.getString("url");
         String sha256 = call.getString("sha256");
-        if (url == null || sha256 == null || !url.startsWith("https://")) {
+        if (url == null || sha256 == null || !url.startsWith("https://")
+                || !sha256.matches("(?i)[0-9a-f]{64}")) {
             call.reject("Bad update details");
             return;
         }
@@ -42,18 +43,21 @@ public class ApkUpdaterPlugin extends Plugin {
         }
 
         new Thread(() -> {
+            // Same file name every time, so the old download is overwritten.
+            File apk = new File(getContext().getCacheDir(), "valuto-update.apk");
+            HttpURLConnection connection = null;
             try {
-                // Same file name every time, so the old download is overwritten.
-                File apk = new File(getContext().getCacheDir(), "valuto-update.apk");
                 MessageDigest digest = MessageDigest.getInstance("SHA-256");
 
-                HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
+                connection = (HttpURLConnection) new URL(url).openConnection();
+                connection.setInstanceFollowRedirects(true);
                 connection.setConnectTimeout(15000);
                 connection.setReadTimeout(30000);
-                if (connection.getResponseCode() != 200) {
-                    throw new Exception("HTTP " + connection.getResponseCode());
+                int status = connection.getResponseCode();
+                if (status != 200) {
+                    throw new Exception("HTTP " + status);
                 }
-                long total = connection.getContentLength();
+                long total = connection.getContentLengthLong();
 
                 try (InputStream in = connection.getInputStream();
                      OutputStream out = new FileOutputStream(apk)) {
@@ -65,7 +69,7 @@ public class ApkUpdaterPlugin extends Plugin {
                         out.write(buffer, 0, read);
                         digest.update(buffer, 0, read);
                         done += read;
-                        int percent = total > 0 ? (int) (done * 100 / total) : 0;
+                        int percent = total > 0 ? Math.min(100, (int) (done * 100 / total)) : 0;
                         if (percent != last) {
                             last = percent;
                             JSObject progress = new JSObject();
@@ -91,7 +95,12 @@ public class ApkUpdaterPlugin extends Plugin {
                 getContext().startActivity(install);
                 call.resolve();
             } catch (Exception e) {
+                if (apk.exists()) apk.delete();
                 call.reject("Update download failed", e);
+            } finally {
+                if (connection != null) {
+                    connection.disconnect();
+                }
             }
         }).start();
     }

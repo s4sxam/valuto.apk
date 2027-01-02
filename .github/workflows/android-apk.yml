@@ -14,6 +14,8 @@ on:
       - 'package.json'
       - 'package-lock.json'
       - 'scripts/configure-android.mjs'
+      - 'android-template/**'
+      - 'update.config.json'
       - 'supabase/project.json'
       - '.github/workflows/android-apk.yml'
 
@@ -101,7 +103,7 @@ jobs:
         run: |
           node scripts/configure-android.mjs
           # Replace default Capacitor launcher icons and splash screens with Valuto's real logo
-          python3 -c "import PIL" 2>/dev/null || python3 -m pip install -q pillow
+          python3 -c "import PIL" 2>/dev/null || python3 -m pip install -q --break-system-packages pillow || python3 -m pip install -q pillow
           python3 - <<'PY'
           import glob, os
           from PIL import Image, ImageDraw

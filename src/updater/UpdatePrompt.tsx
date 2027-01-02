@@ -14,7 +14,9 @@ export function UpdatePrompt() {
   useEffect(() => {
     if (!Capacitor.isNativePlatform()) return;
     // Tells the updater this version started fine. Without this call it is rolled back.
-    void CapacitorUpdater.notifyAppReady();
+    void CapacitorUpdater.notifyAppReady().catch((e) =>
+      console.warn('notifyAppReady failed', e)
+    );
 
     const check = () =>
       checkForUpdate()
